@@ -93,15 +93,15 @@ function sanitizeOrderIdentity(order) {
   if (!order) return order;
   const name = String(order.driverName || order.customer || "").trim();
   if (!name) {
-    order.driverName = "Ahmet Yılmaz";
-    order.customer = "Ahmet Yılmaz";
+    order.driverName = "Sürücü";
+    order.customer = "Sürücü";
   } else {
     order.driverName = name;
     order.customer = name;
   }
   const plate = String(order.plate || "").trim();
   if (!plate) {
-    order.plate = "34 KNM 55";
+    order.plate = "";
   } else {
     order.plate = plate;
   }
@@ -172,6 +172,25 @@ function extrasFor(id) {
   return runtime.menuExtras[id] || [];
 }
 
+const DEMO_STORE_IDS = new Set(["mcd-samsun", "bk-samsun", "yusuf-samsun"]);
+
+function isDemoStoreId(id) {
+  return DEMO_STORE_IDS.has(String(id || ""));
+}
+
+function stripDemoStores() {
+  ["profiles", "menus", "menuExtras"].forEach((k) => {
+    const obj = runtime[k];
+    if (!obj || typeof obj !== "object") return;
+    Object.keys(obj).forEach((id) => {
+      if (isDemoStoreId(id)) delete obj[id];
+    });
+  });
+  if (Array.isArray(runtime.orders)) {
+    runtime.orders = runtime.orders.filter((o) => o && !isDemoStoreId(o.restaurantId || o.restaurant_id));
+  }
+}
+
 function restaurantById(id) {
   const fromSeed = (seed.restaurants || []).find((row) => row.id === id);
   if (fromSeed) return { ...fromSeed, ...((runtime.profiles || {})[id] || {}), id };
@@ -183,9 +202,11 @@ function restaurantById(id) {
 function allRestaurants() {
   const map = new Map();
   (seed.restaurants || []).forEach((row) => {
+    if (isDemoStoreId(row.id)) return;
     map.set(row.id, { ...row, ...((runtime.profiles || {})[row.id] || {}), id: row.id });
   });
   Object.entries(runtime.profiles || {}).forEach(([id, prof]) => {
+    if (isDemoStoreId(id)) return;
     if (!map.has(id) && prof && prof.email && prof.password) {
       map.set(id, {
         id,
@@ -255,23 +276,17 @@ function canManage() {
 }
 
 function isSuperAdmin() {
-  if (!session) return false;
-  if (session.superAdmin) return true;
+  if (!session || !canManage()) return false;
   const em = String(session.email || "").trim().toLowerCase();
-  const by = String(session.bayiKodu || "").trim().toLowerCase();
-  const id = String(session.id || "").trim().toLowerCase();
-  const br = String(session.branchTitle || "").trim().toLowerCase();
-  return (
+  if (
     em === "hamza_guler@hotmail.com" ||
-    em === "hamzaguler@outlook.com" ||
-    em === "hghamzaguler@gmail.com" ||
     em === "admin@konumumyemek.com" ||
-    em === "info@konumumyemek.com" ||
-    em.includes("hamza") ||
-    by === "by-9822" ||
-    id.includes("hmzglr") ||
-    br.includes("hmzglr")
-  ) && canManage();
+    em === "info@konumumyemek.com"
+  ) {
+    return true;
+  }
+  // HQ login sets this; kept when switching to a shop view.
+  return Boolean(session.superAdmin);
 }
 
 function profileOf(id) {
@@ -322,7 +337,7 @@ function guessCat(name) {
 function mapSupabaseOrderRow(o = {}, tr = {}) {
   const lat = Number(tr.latitude ?? o.latitude ?? 41.3320);
   const lon = Number(tr.longitude ?? o.longitude ?? 36.2730);
-  const restId = o.restaurant_id || tr.restaurant_id || o.restaurantId || (session && session.id) || "mcd-samsun";
+  const restId = o.restaurant_id || tr.restaurant_id || o.restaurantId || (session && session.id) || "";
   let rawMeters = tr.distance_meters ?? tr.meters ?? o.distance_meters ?? o.meters;
   if (rawMeters === undefined || rawMeters === null) {
     const prof = (runtime && runtime.profiles && runtime.profiles[restId]) || {};
@@ -344,10 +359,10 @@ function mapSupabaseOrderRow(o = {}, tr = {}) {
   return sanitizeOrderIdentity({
     id: resolvedId,
     restaurantId: restId,
-    driverName: o.driver_name || o.driverName || tr.driver_name || tr.customer_name || o.customer_name || o.customer || "Ahmet Yılmaz",
-    customer: o.customer_name || o.customer || tr.customer_name || o.driver_name || o.driverName || "Ahmet Yılmaz",
-    plate: o.plate || tr.plate || tr.car_plate || "34 KNM 55",
-    items: (o.items || tr.items || "1× Big Mac Menü, 1× Büyük Boy Patates").replace(" · Canlı Simülasyon", ""),
+    driverName: o.driver_name || o.driverName || tr.driver_name || tr.customer_name || o.customer_name || o.customer || "Sürücü",
+    customer: o.customer_name || o.customer || tr.customer_name || o.driver_name || o.driverName || "Sürücü",
+    plate: o.plate || tr.plate || tr.car_plate || "",
+    items: (o.items || tr.items || "").replace(" · Canlı Simülasyon", ""),
     payment: o.payment_method || o.payment || "Metropol Card",
     total: Number(o.total_amount ?? o.total ?? tr.total ?? 340),
     status,
@@ -537,6 +552,7 @@ async function boot() {
   paintShell();
   paintMute();
   await fetchDirectSupabaseState();
+  stripDemoStores();
   await syncLocalAccountsToCloud();
   const saved = localStorage.getItem("konumum.web.session");
   if (saved) {
@@ -1161,7 +1177,7 @@ function connectRealtime() {
           const rowId = String(tr.order_id || tr.id || "sim-live-1");
           const existing = (runtime.orders || []).find((o) => String(o.id) === rowId) || {
             id: rowId,
-            restaurant_id: tr.restaurant_id || (session && session.id) || "mcd-samsun",
+            restaurant_id: tr.restaurant_id || (session && session.id) || "",
             plate: tr.plate || tr.car_plate || "34 KNM 55",
             order_status: tr.order_status || tr.status || "yolda"
           };
