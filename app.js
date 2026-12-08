@@ -93,15 +93,15 @@ function sanitizeOrderIdentity(order) {
   if (!order) return order;
   const name = String(order.driverName || order.customer || "").trim();
   if (!name) {
-    order.driverName = "Ahmet Yılmaz";
-    order.customer = "Ahmet Yılmaz";
+    order.driverName = "Sürücü";
+    order.customer = "Sürücü";
   } else {
     order.driverName = name;
     order.customer = name;
   }
   const plate = String(order.plate || "").trim();
   if (!plate) {
-    order.plate = "34 KNM 55";
+    order.plate = "";
   } else {
     order.plate = plate;
   }
@@ -172,6 +172,25 @@ function extrasFor(id) {
   return runtime.menuExtras[id] || [];
 }
 
+const DEMO_STORE_IDS = new Set(["mcd-samsun", "bk-samsun", "yusuf-samsun"]);
+
+function isDemoStoreId(id) {
+  return DEMO_STORE_IDS.has(String(id || ""));
+}
+
+function stripDemoStores() {
+  ["profiles", "menus", "menuExtras"].forEach((k) => {
+    const obj = runtime[k];
+    if (!obj || typeof obj !== "object") return;
+    Object.keys(obj).forEach((id) => {
+      if (isDemoStoreId(id)) delete obj[id];
+    });
+  });
+  if (Array.isArray(runtime.orders)) {
+    runtime.orders = runtime.orders.filter((o) => o && !isDemoStoreId(o.restaurantId || o.restaurant_id));
+  }
+}
+
 function restaurantById(id) {
   const fromSeed = (seed.restaurants || []).find((row) => row.id === id);
   if (fromSeed) return { ...fromSeed, ...((runtime.profiles || {})[id] || {}), id };
@@ -183,9 +202,11 @@ function restaurantById(id) {
 function allRestaurants() {
   const map = new Map();
   (seed.restaurants || []).forEach((row) => {
+    if (isDemoStoreId(row.id)) return;
     map.set(row.id, { ...row, ...((runtime.profiles || {})[row.id] || {}), id: row.id });
   });
   Object.entries(runtime.profiles || {}).forEach(([id, prof]) => {
+    if (isDemoStoreId(id)) return;
     if (!map.has(id) && prof && prof.email && prof.password) {
       map.set(id, {
         id,
@@ -255,23 +276,17 @@ function canManage() {
 }
 
 function isSuperAdmin() {
-  if (!session) return false;
-  if (session.superAdmin) return true;
+  if (!session || !canManage()) return false;
   const em = String(session.email || "").trim().toLowerCase();
-  const by = String(session.bayiKodu || "").trim().toLowerCase();
-  const id = String(session.id || "").trim().toLowerCase();
-  const br = String(session.branchTitle || "").trim().toLowerCase();
-  return (
+  if (
     em === "hamza_guler@hotmail.com" ||
-    em === "hamzaguler@outlook.com" ||
-    em === "hghamzaguler@gmail.com" ||
     em === "admin@konumumyemek.com" ||
-    em === "info@konumumyemek.com" ||
-    em.includes("hamza") ||
-    by === "by-9822" ||
-    id.includes("hmzglr") ||
-    br.includes("hmzglr")
-  ) && canManage();
+    em === "info@konumumyemek.com"
+  ) {
+    return true;
+  }
+  // HQ login sets this; kept when switching to a shop view.
+  return Boolean(session.superAdmin);
 }
 
 function profileOf(id) {
@@ -322,7 +337,7 @@ function guessCat(name) {
 function mapSupabaseOrderRow(o = {}, tr = {}) {
   const lat = Number(tr.latitude ?? o.latitude ?? 41.3320);
   const lon = Number(tr.longitude ?? o.longitude ?? 36.2730);
-  const restId = o.restaurant_id || tr.restaurant_id || o.restaurantId || (session && session.id) || "mcd-samsun";
+  const restId = o.restaurant_id || tr.restaurant_id || o.restaurantId || (session && session.id) || "";
   let rawMeters = tr.distance_meters ?? tr.meters ?? o.distance_meters ?? o.meters;
   if (rawMeters === undefined || rawMeters === null) {
     const prof = (runtime && runtime.profiles && runtime.profiles[restId]) || {};
@@ -344,10 +359,10 @@ function mapSupabaseOrderRow(o = {}, tr = {}) {
   return sanitizeOrderIdentity({
     id: resolvedId,
     restaurantId: restId,
-    driverName: o.driver_name || o.driverName || tr.driver_name || tr.customer_name || o.customer_name || o.customer || "Ahmet Yılmaz",
-    customer: o.customer_name || o.customer || tr.customer_name || o.driver_name || o.driverName || "Ahmet Yılmaz",
-    plate: o.plate || tr.plate || tr.car_plate || "34 KNM 55",
-    items: (o.items || tr.items || "1× Big Mac Menü, 1× Büyük Boy Patates").replace(" · Canlı Simülasyon", ""),
+    driverName: o.driver_name || o.driverName || tr.driver_name || tr.customer_name || o.customer_name || o.customer || "Sürücü",
+    customer: o.customer_name || o.customer || tr.customer_name || o.driver_name || o.driverName || "Sürücü",
+    plate: o.plate || tr.plate || tr.car_plate || "",
+    items: (o.items || tr.items || "").replace(" · Canlı Simülasyon", ""),
     payment: o.payment_method || o.payment || "Metropol Card",
     total: Number(o.total_amount ?? o.total ?? tr.total ?? 340),
     status,
@@ -366,8 +381,81 @@ function mapSupabaseOrderRow(o = {}, tr = {}) {
     distance_meters: meters,
     eta_seconds: Number(tr.eta_seconds ?? Math.max(0, Math.round(meters / 10))),
     trigger_alarm: Boolean(tr.trigger_alarm ?? (active && meters < ALARM_THRESHOLD_M)),
+    createdAt: o.created_at || o.createdAt || tr.created_at || tr.createdAt || "",
     updatedAt: tr.updated_at || o.updated_at || o.updatedAt || new Date().toISOString()
   });
+}
+
+function orderPlacedMs(order) {
+  const d = orderPlacedDate(order);
+  return d ? d.getTime() : 0;
+}
+
+function orderPlacedDate(order) {
+  const raw = order && (order.createdAt || order.created_at);
+  if (raw) {
+    const d = new Date(raw);
+    if (!Number.isNaN(d.getTime())) return d;
+  }
+  const id = String((order && order.id) || "");
+  const stamped = id.match(/^KY-(\d{12,})$/);
+  if (stamped) {
+    const d = new Date(Number(stamped[1]));
+    if (!Number.isNaN(d.getTime()) && d.getFullYear() > 2020) return d;
+  }
+  return null;
+}
+
+function orderTimeMeta(order) {
+  const d = orderPlacedDate(order);
+  const tz = { timeZone: "Europe/Istanbul" };
+  if (!d) {
+    return { clock: "", age: "", badge: "", color: "rgba(255,255,255,.7)", html: "" };
+  }
+  const clock = d.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", hour12: false, ...tz });
+  const datePart = d.toLocaleDateString("tr-TR", { day: "2-digit", month: "2-digit", ...tz });
+  const todayPart = new Date().toLocaleDateString("tr-TR", { day: "2-digit", month: "2-digit", ...tz });
+  const dayLabel = datePart === todayPart ? "bugün" : datePart;
+  const mins = Math.max(0, Math.floor((Date.now() - d.getTime()) / 60000));
+  let age = "az önce";
+  if (mins >= 60) {
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    age = m ? `${h} sa ${m} dk önce` : `${h} sa önce`;
+  } else if (mins >= 1) {
+    age = `${mins} dk önce`;
+  }
+  const open = !["teslim", "iptal"].includes(order.status);
+  let badge = "";
+  let color = "rgba(255,255,255,.82)";
+  if (open && order.status === "iletildi") {
+    if (mins < 3) {
+      badge = "YENİ";
+      color = "#3AF1D7";
+    } else if (mins >= 5) {
+      badge = "GECİKTİ · mutfağa alınmadı";
+      color = "#FF4272";
+    } else {
+      badge = "BEKLİYOR";
+      color = "#FFD129";
+    }
+  } else if (open) {
+    const prep = Number(order.prepMinutes || 0) || 12;
+    if (mins >= prep + 5) {
+      badge = "HAZIRLIK UZADI";
+      color = "#FF4272";
+    }
+  }
+  const badgeHtml = badge
+    ? ` · <b style="color:${color}">${esc(badge)}</b>`
+    : "";
+  return {
+    clock,
+    age,
+    badge,
+    color,
+    html: `<div class="note" style="margin-top:6px;font-weight:800;font-size:13px;color:${color}">🕐 Sipariş ${esc(clock)} · ${esc(dayLabel)} · ${esc(age)}${badgeHtml}</div>`
+  };
 }
 
 function mergeProfilesSafe(target = {}, incoming = {}) {
@@ -513,6 +601,12 @@ async function syncLocalAccountsToCloud() {
 }
 
 async function boot() {
+  if (/(?:[?&]sifirla=1|#sifirla)/.test(location.search + location.hash)) {
+    ["konumum.web.runtime", "konumum.web.session", "konumum.web.dismissed", "konumum.web.clearedAt"].forEach((k) => {
+      localStorage.removeItem(k);
+    });
+    history.replaceState({}, "", location.pathname || "/");
+  }
   seed = await (await fetch("data/seed.json", { cache: "no-store" })).json();
   try { runtime = await (await fetch("data/runtime.json?t=" + Date.now(), { cache: "no-store" })).json(); } catch { /* local */ }
   const local = localStorage.getItem("konumum.web.runtime");
@@ -537,6 +631,7 @@ async function boot() {
   paintShell();
   paintMute();
   await fetchDirectSupabaseState();
+  stripDemoStores();
   await syncLocalAccountsToCloud();
   const saved = localStorage.getItem("konumum.web.session");
   if (saved) {
@@ -1009,6 +1104,10 @@ function enter(persistSession, user = session) {
   if (session.superAdmin) session.staffRole = "yonetici";
   if (persistSession) storeSession();
   $("loginCard").classList.add("hidden");
+  $("brandMark")?.classList.add("hidden");
+  $("partnerHero")?.classList.add("hidden");
+  $("companyLegal")?.classList.add("hidden");
+  $("siteCopy")?.classList.add("hidden");
   $("app").classList.remove("hidden");
   paintShell();
   updateHeaderWho();
@@ -1036,6 +1135,10 @@ function doLogout() {
   resetAuthForms();
   $("app").classList.add("hidden");
   $("loginCard").classList.remove("hidden");
+  $("brandMark")?.classList.remove("hidden");
+  $("partnerHero")?.classList.remove("hidden");
+  $("companyLegal")?.classList.remove("hidden");
+  $("siteCopy")?.classList.remove("hidden");
   paintShell();
 }
 
@@ -1112,7 +1215,11 @@ function applyCloudEvent(event) {
     let found = false;
     (runtime.orders || []).forEach((row) => {
       if (row.id === event.order.id) {
-        next.push(event.order);
+        next.push({
+          ...row,
+          ...event.order,
+          createdAt: event.order.createdAt || event.order.created_at || row.createdAt || row.created_at || ""
+        });
         found = true;
       } else next.push(row);
     });
@@ -1153,7 +1260,7 @@ function connectRealtime() {
           const rowId = String(tr.order_id || tr.id || "sim-live-1");
           const existing = (runtime.orders || []).find((o) => String(o.id) === rowId) || {
             id: rowId,
-            restaurant_id: tr.restaurant_id || (session && session.id) || "mcd-samsun",
+            restaurant_id: tr.restaurant_id || (session && session.id) || "",
             plate: tr.plate || tr.car_plate || "34 KNM 55",
             order_status: tr.order_status || tr.status || "yolda"
           };
@@ -1453,6 +1560,7 @@ function ticketCard(order, isNew) {
       <span class="tag" style="cursor:default">₺${Number(order.total || 0)}</span>
     </div>
     <div class="note" style="margin-top:8px;font-weight:700;color:#fff">${esc(order.driverName || order.customer)}</div>
+    ${orderTimeMeta(order).html}
     <div class="note" style="margin-top:2px">${esc(order.items)}</div>
     <div class="note" style="font-size:11px;margin-top:4px;opacity:.75">${esc(order.payment || "Kart")}</div>
     ${open ? `<div class="note" style="color:${col};font-weight:800;font-size:13px;margin-top:6px">📍 ${esc(formatDistanceEta(order.meters))}</div>` : ""}
@@ -1481,7 +1589,7 @@ function renderKds() {
   }
 
   const col = (key, title, match) => {
-    const items = rows.filter(match);
+    const items = rows.filter(match).sort((a, b) => orderPlacedMs(a) - orderPlacedMs(b));
     return `<div class="kds-col"><h3>${title} · ${items.length}</h3>${items.map((o) => ticketCard(o, o.status === "iletildi")).join("") || "<p class='note'>Boş</p>"}</div>`;
   };
   board.innerHTML =
@@ -1692,13 +1800,14 @@ function renderOrders() {
         <button class="chip" id="ordClearAll" type="button" style="border-color:rgba(255,66,114,.75);color:#FF4272">Tahtayı Temizle</button>
       </div>
     </div>
-    ${rows.map((o) => {
+    ${rows.slice().sort((a, b) => orderPlacedMs(a) - orderPlacedMs(b)).map((o) => {
       const p = proximity(o.meters);
       const open = !["teslim", "iptal"].includes(o.status);
       return `<div class="row">
         <div>
           <span class="plate" style="background:${open ? p.color : "#3AF1D7"}">${esc(o.plate)}</span>
           <div class="note" style="margin-top:6px;color:#fff;font-weight:700">${esc(o.driverName || o.customer)} · ₺${Number(o.total || 0)} (${esc(o.payment)})</div>
+          ${orderTimeMeta(o).html}
           <div class="note">${esc(o.items)}</div>
           ${open ? `<div class="note" style="color:${p.color};font-weight:800;margin-top:4px">📍 ${esc(formatDistanceEta(o.meters))}</div>` : ""}
           ${driveNote(o)}
@@ -2407,6 +2516,7 @@ function renderLegal() {
   $("legalPane").innerHTML = `<div class="card legal">
     <h2>Restoran Üye İşyeri Sözleşmesi, Hakediş/IBAN ve KVKK Yasal Standartları</h2>
     <p class="note">konumumyemek.com tersine araç takip ve araç camından teslim (Drive-Thru / Curbside) platformu resmi hukuki metinleri.</p>
+    <p><b>Veri sorumlusu ve aracı hizmet sağlayıcı:</b> Geomind Bilişim ve Yapay Zeka Teknolojileri Anonim Şirketi (VKN 3941446454). Marka: Konumum Yemek. İletişim: info@konumumyemek.com</p>
 
     <div style="margin:12px 0 16px 0;padding:12px 14px;border-radius:12px;background:rgba(58,241,215,.06);border:1px solid rgba(58,241,215,.3);font-size:12px;line-height:1.6">
       <b style="color:var(--neon)">Aktif Üye İşyeri Kayıt Özeti:</b><br/>
@@ -2416,10 +2526,10 @@ function renderLegal() {
     </div>
 
     <h3>1. 6698 Sayılı KVKK Aydınlatma Metni ve Veri İşleyen / Veri Sorumlusu Protokolü</h3>
-    <p>Müşterinin mobil uygulamadan verdiği siparişlerde <b>araç plakası</b>, <b>ad-soyad/iletişim bilgisi</b> ve <b>canlı GPS yaklaşım mesafesi (metre / tahmini varış süresi)</b>, 6698 sayılı Kişisel Verilerin Korunması Kanunu m.5/2-c ("bir sözleşmenin kurulması veya ifasıyla doğrudan doğruya ilgili olması") hukuki sebebine dayanarak yalnızca siparişin zamanında hazırlanması ve araç camından doğru araca teslim edilmesi amacıyla mutfak ekranında (KDS) gösterilir. Sipariş <b>"Camdan Teslim"</b> veya <b>"İptal"</b> statüsüne geçtiği anda canlı konum akışı otomatik olarak kesilir. Üye işyeri, plaka ve müşteri verilerini üçüncü kişilerle paylaşamaz veya pazarlama amacıyla kullanamaz.</p>
+    <p><b>Veri sorumlusu</b>, Konumum Yemek platformunu işleten <b>Geomind Bilişim ve Yapay Zeka Teknolojileri Anonim Şirketi</b>’dir. Üye restoran, mutfak ekranında (KDS) gördüğü plaka, ad-soyad ve yaklaşım verisi bakımından <b>veri işleyen</b> konumundadır. Müşterinin mobil uygulamadan verdiği siparişlerde <b>araç plakası</b>, <b>ad-soyad/iletişim bilgisi</b> ve <b>canlı GPS yaklaşım mesafesi</b>, 6698 sayılı KVKK m.5/2-c ("bir sözleşmenin kurulması veya ifasıyla doğrudan doğruya ilgili olması") hukuki sebebine dayanarak yalnızca siparişin zamanında hazırlanması ve araç camından doğru araca teslim edilmesi için işlenir. Sipariş <b>"Camdan Teslim"</b> veya <b>"İptal"</b> olunca canlı konum akışı kesilir. Üye işyeri bu verileri üçüncü kişilerle paylaşamaz veya pazarlama amacıyla kullanamaz.</p>
 
     <h3>2. 6563 Sayılı ETK Kapsamında Aracı Hizmet Sağlayıcı &amp; Üye İşyeri Sözleşmesi</h3>
-    <p><b>konumumyemek.com</b>, 6563 sayılı Elektronik Ticaretin Düzenlenmesi Hakkında Kanun kapsamında "Aracı Hizmet Sağlayıcı" sıfatıyla hareket eder. Üye İşyeri (Restoran), platformda satışa sunduğu gıda ve içecek ürünlerinin fiyat, içerik, gramaj bilgilerinin doğruluğundan, e-Arşiv / ÖKC fiş düzenleme yükümlülüğünden ve 213 sayılı Vergi Usul Kanunu uyarınca vergisel sorumluluklardan bizzat sorumludur.</p>
+    <p><b>Geomind Bilişim ve Yapay Zeka Teknolojileri Anonim Şirketi</b> (marka: Konumum Yemek / konumumyemek.com), 6563 sayılı Elektronik Ticaretin Düzenlenmesi Hakkında Kanun kapsamında "Aracı Hizmet Sağlayıcı" sıfatıyla hareket eder. Üye İşyeri (Restoran), platformda satışa sunduğu gıda ve içecek ürünlerinin fiyat, içerik, gramaj bilgilerinin doğruluğundan, e-Arşiv / ÖKC fiş düzenleme yükümlülüğünden ve 213 sayılı Vergi Usul Kanunu uyarınca vergisel sorumluluklardan bizzat sorumludur.</p>
 
     <h3>3. 6493 Sayılı Kanun, Komisyon Oranı (%${Math.round(COMMISSION * 100)}) ve TR IBAN Hakediş Mutabakatı</h3>
     <p>Mobil uygulama üzerinden Kredi / Banka Kartları (Visa, Mastercard, Troy) ve Yemek Kartları (Sodexo/Pluxee, Multinet, Setcard, Metropol Card, Ticket Edenred) ile tahsil edilen sipariş tutarlarından <b>%${Math.round(COMMISSION * 100)} platform hizmet komisyonu (KDV dahil)</b> düşüldükten sonra kalan <b>Net Restoran Hakedişi</b>, Üye İşyerinin bildirdiği 26 haneli <b>TR IBAN</b> hesabına aktarılır. MASAK ve 6493 sayılı Ödeme Hizmetleri Kanunu gereğince IBAN alıcı ünvanı ile kayıtlı Vergi Kimlik Numarası (VKN/TCKN) sahibi birebir aynı tüzel veya gerçek kişi olmak zorundadır.</p>
@@ -2438,6 +2548,7 @@ function renderLegal() {
 function printSlip(id) {
   const order = (runtime.orders || []).find((o) => o.id === id);
   if (!order) return;
+  const when = orderTimeMeta(order);
   const slip = window.open("", "adisyon", "width=380,height=640");
   if (!slip) return;
   slip.document.write(`<!doctype html><title>Adisyon · ${esc(order.plate)}</title>
@@ -2446,6 +2557,7 @@ function printSlip(id) {
     <p><b>${esc((session && session.branchTitle) || "")}</b></p>
     <hr/>
     <p><b>ARAÇ PLAKA: ${esc(order.plate || "")}</b></p>
+    <p>Sipariş saati: ${esc(when.clock || "—")} (${esc(when.age || "—")})</p>
     <p>Müşteri: ${esc(order.driverName || order.customer || "")}</p>
     <p>Kalemler: ${esc(order.items || "")}</p>
     <p>Ödeme: ${esc(order.payment || "")} · <b>₺${Number(order.total || 0)}</b></p>
