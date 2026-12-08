@@ -381,8 +381,81 @@ function mapSupabaseOrderRow(o = {}, tr = {}) {
     distance_meters: meters,
     eta_seconds: Number(tr.eta_seconds ?? Math.max(0, Math.round(meters / 10))),
     trigger_alarm: Boolean(tr.trigger_alarm ?? (active && meters < ALARM_THRESHOLD_M)),
+    createdAt: o.created_at || o.createdAt || tr.created_at || tr.createdAt || "",
     updatedAt: tr.updated_at || o.updated_at || o.updatedAt || new Date().toISOString()
   });
+}
+
+function orderPlacedMs(order) {
+  const d = orderPlacedDate(order);
+  return d ? d.getTime() : 0;
+}
+
+function orderPlacedDate(order) {
+  const raw = order && (order.createdAt || order.created_at);
+  if (raw) {
+    const d = new Date(raw);
+    if (!Number.isNaN(d.getTime())) return d;
+  }
+  const id = String((order && order.id) || "");
+  const stamped = id.match(/^KY-(\d{12,})$/);
+  if (stamped) {
+    const d = new Date(Number(stamped[1]));
+    if (!Number.isNaN(d.getTime()) && d.getFullYear() > 2020) return d;
+  }
+  return null;
+}
+
+function orderTimeMeta(order) {
+  const d = orderPlacedDate(order);
+  const tz = { timeZone: "Europe/Istanbul" };
+  if (!d) {
+    return { clock: "", age: "", badge: "", color: "rgba(255,255,255,.7)", html: "" };
+  }
+  const clock = d.toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit", hour12: false, ...tz });
+  const datePart = d.toLocaleDateString("tr-TR", { day: "2-digit", month: "2-digit", ...tz });
+  const todayPart = new Date().toLocaleDateString("tr-TR", { day: "2-digit", month: "2-digit", ...tz });
+  const dayLabel = datePart === todayPart ? "bugün" : datePart;
+  const mins = Math.max(0, Math.floor((Date.now() - d.getTime()) / 60000));
+  let age = "az önce";
+  if (mins >= 60) {
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    age = m ? `${h} sa ${m} dk önce` : `${h} sa önce`;
+  } else if (mins >= 1) {
+    age = `${mins} dk önce`;
+  }
+  const open = !["teslim", "iptal"].includes(order.status);
+  let badge = "";
+  let color = "rgba(255,255,255,.82)";
+  if (open && order.status === "iletildi") {
+    if (mins < 3) {
+      badge = "YENİ";
+      color = "#3AF1D7";
+    } else if (mins >= 5) {
+      badge = "GECİKTİ · mutfağa alınmadı";
+      color = "#FF4272";
+    } else {
+      badge = "BEKLİYOR";
+      color = "#FFD129";
+    }
+  } else if (open) {
+    const prep = Number(order.prepMinutes || 0) || 12;
+    if (mins >= prep + 5) {
+      badge = "HAZIRLIK UZADI";
+      color = "#FF4272";
+    }
+  }
+  const badgeHtml = badge
+    ? ` · <b style="color:${color}">${esc(badge)}</b>`
+    : "";
+  return {
+    clock,
+    age,
+    badge,
+    color,
+    html: `<div class="note" style="margin-top:6px;font-weight:800;font-size:13px;color:${color}">🕐 Sipariş ${esc(clock)} · ${esc(dayLabel)} · ${esc(age)}${badgeHtml}</div>`
+  };
 }
 
 function mergeProfilesSafe(target = {}, incoming = {}) {
@@ -528,6 +601,12 @@ async function syncLocalAccountsToCloud() {
 }
 
 async function boot() {
+  if (/(?:[?&]sifirla=1|#sifirla)/.test(location.search + location.hash)) {
+    ["konumum.web.runtime", "konumum.web.session", "konumum.web.dismissed", "konumum.web.clearedAt"].forEach((k) => {
+      localStorage.removeItem(k);
+    });
+    history.replaceState({}, "", location.pathname || "/");
+  }
   seed = await (await fetch("data/seed.json", { cache: "no-store" })).json();
   try { runtime = await (await fetch("data/runtime.json?t=" + Date.now(), { cache: "no-store" })).json(); } catch { /* local */ }
   const local = localStorage.getItem("konumum.web.runtime");
@@ -1136,7 +1215,11 @@ function applyCloudEvent(event) {
     let found = false;
     (runtime.orders || []).forEach((row) => {
       if (row.id === event.order.id) {
-        next.push(event.order);
+        next.push({
+          ...row,
+          ...event.order,
+          createdAt: event.order.createdAt || event.order.created_at || row.createdAt || row.created_at || ""
+        });
         found = true;
       } else next.push(row);
     });
@@ -1477,6 +1560,7 @@ function ticketCard(order, isNew) {
       <span class="tag" style="cursor:default">₺${Number(order.total || 0)}</span>
     </div>
     <div class="note" style="margin-top:8px;font-weight:700;color:#fff">${esc(order.driverName || order.customer)}</div>
+    ${orderTimeMeta(order).html}
     <div class="note" style="margin-top:2px">${esc(order.items)}</div>
     <div class="note" style="font-size:11px;margin-top:4px;opacity:.75">${esc(order.payment || "Kart")}</div>
     ${open ? `<div class="note" style="color:${col};font-weight:800;font-size:13px;margin-top:6px">📍 ${esc(formatDistanceEta(order.meters))}</div>` : ""}
@@ -1505,7 +1589,7 @@ function renderKds() {
   }
 
   const col = (key, title, match) => {
-    const items = rows.filter(match);
+    const items = rows.filter(match).sort((a, b) => orderPlacedMs(a) - orderPlacedMs(b));
     return `<div class="kds-col"><h3>${title} · ${items.length}</h3>${items.map((o) => ticketCard(o, o.status === "iletildi")).join("") || "<p class='note'>Boş</p>"}</div>`;
   };
   board.innerHTML =
@@ -1716,13 +1800,14 @@ function renderOrders() {
         <button class="chip" id="ordClearAll" type="button" style="border-color:rgba(255,66,114,.75);color:#FF4272">Tahtayı Temizle</button>
       </div>
     </div>
-    ${rows.map((o) => {
+    ${rows.slice().sort((a, b) => orderPlacedMs(a) - orderPlacedMs(b)).map((o) => {
       const p = proximity(o.meters);
       const open = !["teslim", "iptal"].includes(o.status);
       return `<div class="row">
         <div>
           <span class="plate" style="background:${open ? p.color : "#3AF1D7"}">${esc(o.plate)}</span>
           <div class="note" style="margin-top:6px;color:#fff;font-weight:700">${esc(o.driverName || o.customer)} · ₺${Number(o.total || 0)} (${esc(o.payment)})</div>
+          ${orderTimeMeta(o).html}
           <div class="note">${esc(o.items)}</div>
           ${open ? `<div class="note" style="color:${p.color};font-weight:800;margin-top:4px">📍 ${esc(formatDistanceEta(o.meters))}</div>` : ""}
           ${driveNote(o)}
@@ -2463,6 +2548,7 @@ function renderLegal() {
 function printSlip(id) {
   const order = (runtime.orders || []).find((o) => o.id === id);
   if (!order) return;
+  const when = orderTimeMeta(order);
   const slip = window.open("", "adisyon", "width=380,height=640");
   if (!slip) return;
   slip.document.write(`<!doctype html><title>Adisyon · ${esc(order.plate)}</title>
@@ -2471,6 +2557,7 @@ function printSlip(id) {
     <p><b>${esc((session && session.branchTitle) || "")}</b></p>
     <hr/>
     <p><b>ARAÇ PLAKA: ${esc(order.plate || "")}</b></p>
+    <p>Sipariş saati: ${esc(when.clock || "—")} (${esc(when.age || "—")})</p>
     <p>Müşteri: ${esc(order.driverName || order.customer || "")}</p>
     <p>Kalemler: ${esc(order.items || "")}</p>
     <p>Ödeme: ${esc(order.payment || "")} · <b>₺${Number(order.total || 0)}</b></p>
