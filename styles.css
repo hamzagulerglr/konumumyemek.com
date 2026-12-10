@@ -297,19 +297,45 @@ h1 {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  padding: 10px 20px 8px;
-  max-width: 980px;
+  padding: 12px 24px 8px;
+  max-width: 1240px;
   margin: 0 auto;
 }
 .gate .brand-mark { display: none !important; }
 body.desk:has(#app:not(.hidden)) #gate { display: none; }
+.gate-main {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) minmax(340px, 440px) minmax(200px, 260px);
+  gap: 20px 24px;
+  align-items: center;
+}
 .gate .login-grid label { margin: 8px 0 4px; }
 .gate .login-grid input { height: 42px; }
+.role-login-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  margin-top: 2px;
+}
+.role-login-row .role-row {
+  flex: 1;
+  margin: 0;
+  min-width: 0;
+}
+.role-login-row .primary {
+  width: auto;
+  min-width: 108px;
+  height: 42px;
+  margin-top: 0;
+  padding: 0 14px;
+  flex: 0 0 auto;
+}
 .login-grid {
-  max-width: 520px;
+  max-width: none;
   width: 100%;
-  margin: 0 auto;
-  flex: 0 1 auto;
+  margin: 0;
   overflow: auto;
   padding: 14px 16px;
 }
@@ -406,40 +432,42 @@ canvas {
 .partner-hero {
   max-width: none;
   width: 100%;
-  margin: 10px auto 0;
-  padding: 0;
+  margin: 0;
+  padding: 0 8px 0 0;
   flex: 0 0 auto;
 }
 .partner-kicker {
   margin: 0;
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: 1.6px;
   font-weight: 800;
   color: var(--neon);
 }
 .partner-hero h1.partner-title {
-  font-size: 20px;
+  font-size: 26px;
   line-height: 1.2;
-  margin: 4px 0 6px;
+  margin: 8px 0 10px;
   text-shadow: none;
 }
 .partner-lead {
   margin: 0 0 8px;
-  font-size: 13px;
-  line-height: 1.4;
-  color: rgba(255,255,255,.72);
+  font-size: 14px;
+  line-height: 1.45;
+  color: rgba(255,255,255,.8);
 }
 .partner-points {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
-  gap: 8px;
+  grid-template-columns: 1fr;
+  gap: 10px;
   margin: 0;
+  align-self: stretch;
+  align-content: center;
 }
 .partner-points > div {
-  padding: 8px 10px;
-  border-radius: 12px;
-  border: 1px solid rgba(58,241,215,.18);
-  background: rgba(255,255,255,.03);
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(58,241,215,.22);
+  background: rgba(255,255,255,.04);
 }
 .partner-points b { display: block; color: #fff; margin: 4px 0; }
 .partner-points p { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
@@ -449,8 +477,12 @@ canvas {
   font-weight: 800;
   color: var(--neon);
 }
-@media (min-width: 700px) {
-  .partner-points { grid-template-columns: 1fr 1fr 1fr; }
+@media (max-width: 980px) {
+  .gate-main {
+    grid-template-columns: 1fr;
+    align-items: stretch;
+    overflow: auto;
+  }
 }
 .site-footer {
   margin-top: auto;

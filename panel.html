@@ -46,7 +46,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=20261018-clean" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261018-clean" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=20261210-fit" />
+  <link rel="stylesheet" href="styles.css?v=20261210-login" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body class="desk">
@@ -59,6 +59,14 @@
     <img src="icon-192.png?v=20261018-clean" srcset="icon-512.png?v=20261018-clean 2x" alt="Konumum Yemek" />
   </a>
 
+  <div class="gate-main">
+  <section id="partnerHero" class="partner-hero">
+    <p class="partner-kicker">RESTORAN ORTAK PORTALI</p>
+    <h1 class="partner-title">İşletmenizi Konumum Yemek’e ekleyin</h1>
+    <p class="partner-lead">Müşteri yemeği <b>kendi aracından</b> sipariş eder. Mutfak ekranınız arabayı canlı metre ile görür; teslim camdan, 0 metrede. Kurye yok.</p>
+    <p class="note">Bu bir müşteri sipariş sitesi değildir. Müşteri siparişi uygulamadadır. Buradan restoran üyeliği veya mutfak girişi yapılır.</p>
+  </section>
+
   <section class="card login-grid" id="loginCard">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
       <div style="display:flex;align-items:center;gap:12px">
@@ -67,37 +75,27 @@
       </div>
       <span class="tag on" style="cursor:default;font-size:11px;padding:5px 10px">ÜYE İŞYERİ PANELİ</span>
     </div>
-    <p class="note" style="margin-top:8px">
-      Üye restoranlar menü, sipariş ve cam teslimi buradan yönetir. Yeni işletme “Üye Ol” ile kaydolur.
-    </p>
-    <div class="role-row" style="margin-top:14px;margin-bottom:4px">
+    <div class="role-row" style="margin-top:10px;margin-bottom:4px">
       <button type="button" class="chip on" id="modeLoginBtn" style="flex:1;justify-content:center;font-weight:800">Giriş Yap</button>
       <button type="button" class="chip" id="modeRegisterBtn" style="flex:1;justify-content:center;font-weight:800">Yeni İşletme Üye Ol</button>
     </div>
 
     <div id="loginFormPane">
+      <input type="checkbox" id="kvkkOk" checked class="hidden" tabindex="-1" />
       <label>RESTORAN E-POSTA VEYA BAYİ KODU</label>
       <input id="email" placeholder="Kurumsal e-posta veya bayi kodunuz" autocomplete="username" />
       <label>ŞİFRE</label>
       <input id="password" type="password" placeholder="••••••••" autocomplete="current-password" />
       <label>PERSONEL ROLÜ</label>
-      <div class="role-row" id="staffRoles">
-        <button type="button" class="chip on" data-staff="yonetici">Yönetici</button>
-        <button type="button" class="chip" data-staff="mutfak">Mutfak (KDS)</button>
-        <button type="button" class="chip" data-staff="kasiyer">Kasiyer / Cam Teslim</button>
-      </div>
-      <label class="toggle" style="color:var(--neon);font-weight:700"><input id="kvkkOk" type="checkbox" checked style="accent-color:#3AF1D7" /> 6698 sayılı KVKK aydınlatma metnini, Veri İşleyen protokolünü ve Üye İşyeri şartlarını kabul ediyorum.</label>
-      <p class="note"><a href="#legal" id="openLegal" style="color:var(--neon);font-weight:700;text-decoration:underline;text-underline-offset:3px">KVKK Aydınlatma · Üye İşyeri &amp; Komisyon Sözleşmesi · Mesafeli Satış · Veri İmha</a></p>
-      <div id="legalModal" class="hidden" style="margin-top:10px;padding:12px 14px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid rgba(58,241,215,.35);font-size:12px;line-height:1.55;color:rgba(255,255,255,.88)">
-        <b style="color:var(--neon)">Hukuki Standartlar Özeti (KVKK · ETK · TKHK · 6493):</b><br/>
-        • <b>Veri sorumlusu:</b> Geomind Bilişim ve Yapay Zeka Teknolojileri Anonim Şirketi (VKN 3941446454). Marka: Konumum Yemek. info@konumumyemek.com<br/>
-        • <b>6698 Sayılı KVKK:</b> Müşteri plakası ve canlı GPS yaklaşım verisi yalnızca siparişin hazırlanması ve araç camından teslimi için işlenir; teslimat veya iptal anında canlı konum akışı sonlanır. Üye restoran bu veride veri işleyendir.<br/>
-        • <b>6563 Sayılı ETK &amp; 6493 Hakediş:</b> Restoran, bildirdiği Resmi Ticari Ünvan, VKN/TCKN ve 26 haneli TR IBAN hesabının kendisine ait olduğunu; platform komisyonu (%12) düşüldükten sonra net hakedişin (%88) bu IBAN'a aktarılacağını kabul eder.<br/>
-        • <b>6502 Sayılı TKHK &amp; Mesafeli Satış (m.15/1-c):</b> Anında hazırlanan gıda siparişlerinde müşteri yalnızca "İletildi" aşamasında iptal yapabilir; "Mutfağa Al" onayından sonra üretim başladığından cayma hakkı istisnası uygulanır.<br/>
-        • <b>Mağaza Hesabı Silme (KVKK m.7):</b> İşletme, dilediği an "Restoran Profili &gt; Mağaza Hesabını Kalıcı Olarak Sil" adımıyla mağazasını, menüsünü ve bulut verilerini kalıcı olarak silebilir.
+      <div class="role-login-row">
+        <div class="role-row" id="staffRoles">
+          <button type="button" class="chip on" data-staff="yonetici">Yönetici</button>
+          <button type="button" class="chip" data-staff="mutfak">Mutfak</button>
+          <button type="button" class="chip" data-staff="kasiyer">Kasiyer</button>
+        </div>
+        <button class="primary" id="login" type="button">Giriş Yap</button>
       </div>
       <div class="err" id="err"></div>
-      <button class="primary" id="login" type="button">Restoran Paneline Gir</button>
     </div>
 
     <div id="registerFormPane" class="hidden">
@@ -155,11 +153,9 @@
       </div>
       <label>AÇIK ADRES (ARAÇ TESLİM NOKTASI — SONRADAN GİRİLEBİLİR)</label>
       <input id="regAddress" placeholder="İl, ilçe, mahalle, cadde ve kapı no bilgisi" autocomplete="off" />
-      <div style="margin-top:10px;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid rgba(58,241,215,.22);display:flex;flex-direction:column;gap:6px">
-        <label class="toggle" style="color:var(--neon);font-weight:700;margin:0"><input id="regKvkkOk" type="checkbox" checked style="accent-color:#3AF1D7" /> 6698 sayılı KVKK Aydınlatma Metni ve Veri İşleyen Sözleşmesini okudum, kabul ediyorum.</label>
-        <label class="toggle" style="color:#fff;font-weight:600;margin:0;font-size:12px"><input id="regMerchantContractOk" type="checkbox" checked style="accent-color:#3AF1D7" /> 6563 sayılı ETK Üye İşyeri Sözleşmesini, %12 platform komisyonunu ve TR IBAN hakediş şartlarını kabul ediyorum.</label>
-        <label class="toggle" style="color:#fff;font-weight:600;margin:0;font-size:12px"><input id="regFoodSafetyOk" type="checkbox" checked style="accent-color:#3AF1D7" /> 5996 sayılı Gıda Kanunu kapsamında işletme kayıt belgemin bulunduğunu ve 6502 sayılı TKHK kurallarına uyacağımı beyan ederim.</label>
-      </div>
+      <input type="checkbox" id="regMerchantContractOk" checked class="hidden" tabindex="-1" />
+      <input type="checkbox" id="regFoodSafetyOk" checked class="hidden" tabindex="-1" />
+      <label class="toggle" style="color:var(--neon);font-weight:700;margin:10px 0 0;font-size:12px"><input id="regKvkkOk" type="checkbox" style="accent-color:#3AF1D7" /> KVKK ve üye işyeri şartlarını kabul ediyorum. (<a href="hakkimizda.html">Hakkımızda</a>)</label>
       <div class="err" id="regErr"></div>
       <div class="ok" id="regOk"></div>
       <button class="primary" id="registerBtn" type="button">Üye Ol ve Panele Gir</button>
@@ -192,28 +188,24 @@
     </div>
   </section>
 
-  <section id="partnerHero" class="partner-hero">
-    <p class="partner-kicker">RESTORAN ORTAK PORTALI</p>
-    <h1 class="partner-title">İşletmenizi Konumum Yemek’e ekleyin</h1>
-    <p class="partner-lead">Araçtan sipariş · camdan teslim · kurye yok. Müşteri uygulamada; bu site restoran paneli.</p>
-    <div class="partner-points">
-      <div>
-        <span>01</span>
-        <b>Araçtan sipariş</b>
-        <p>Plaka sipariş kimliğidir.</p>
-      </div>
-      <div>
-        <span>02</span>
-        <b>Canlı mutfak radarı</b>
-        <p>Yaklaşınca KDS uyarır.</p>
-      </div>
-      <div>
-        <span>03</span>
-        <b>%12 komisyon</b>
-        <p>Net %88 restoran IBAN’ına.</p>
-      </div>
+  <div class="partner-points">
+    <div>
+      <span>01</span>
+      <b>Araçtan sipariş</b>
+      <p>Plaka sipariş kimliğidir. Müşteri uygulamadan verir.</p>
     </div>
-  </section>
+    <div>
+      <span>02</span>
+      <b>Canlı mutfak radarı</b>
+      <p>Araç yaklaşınca KDS uyarır. Paket cam kenarında hazır olur.</p>
+    </div>
+    <div>
+      <span>03</span>
+      <b>%12 komisyon</b>
+      <p>KDV dahil platform payı. Net %88 restoran IBAN’ına.</p>
+    </div>
+  </div>
+  </div>
 
   <footer class="site-footer">
     <nav id="publicLegalNav" class="public-legal-nav" aria-label="Yasal sayfalar">
@@ -225,8 +217,8 @@
         <img src="pay-band.svg" alt="Visa Mastercard Troy iyzico ile Öde" />
       </span>
     </nav>
-    <p id="companyLegal" class="site-firm">Geomind Bilişim ve Yapay Zeka Teknolojileri Anonim Şirketi · VKN 3941446454 · Ondokuz Mayıs V.D. · Adalet Mah. Piri Reis Cad. Yapım Sitesi A Blok No: 4 İç Kapı No: 7 İlkadım / Samsun · <a href="mailto:info@konumumyemek.com">info@konumumyemek.com</a></p>
-    <p id="siteCopy" class="site-copy">© 2026 konumumyemek.com · Konumum Yemek markası Geomind A.Ş. tarafından işletilir.</p>
+    <p id="companyLegal" class="site-firm">Geomind Bilişim ve Yapay Zeka Teknolojileri A.Ş. · Konumum Yemek · Samsun, Türkiye · <a href="mailto:info@konumumyemek.com">info@konumumyemek.com</a></p>
+    <p id="siteCopy" class="site-copy">© 2026 konumumyemek.com</p>
   </footer>
   </div>
 
