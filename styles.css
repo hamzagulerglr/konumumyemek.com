@@ -452,12 +452,34 @@ canvas {
   max-width: none;
   width: 100%;
   margin: 0;
-  padding: 48px 12px 12px 0;
+  padding: 8px 12px 12px 0;
   flex: 0 0 auto;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
 }
+.gate-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 28px;
+  text-decoration: none;
+  color: #fff;
+  width: fit-content;
+}
+.gate-brand img {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  display: block;
+}
+.gate-brand span {
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.3px;
+  color: #fff;
+}
+.gate-brand:hover span { color: var(--neon); }
 .partner-kicker {
   margin: 0;
   font-size: 11px;
