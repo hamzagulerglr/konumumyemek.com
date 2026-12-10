@@ -46,7 +46,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=20261018-clean" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261018-clean" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=20261210-iyzico" />
+  <link rel="stylesheet" href="styles.css?v=20261210-fit" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body class="desk">
@@ -54,43 +54,10 @@
   <div id="readyAlarm"></div>
   <div id="ticketAlarm"></div>
 
+  <div id="gate" class="gate">
   <a id="brandMark" class="brand-mark" href="https://www.konumumyemek.com/" aria-label="Konumum Yemek">
     <img src="icon-192.png?v=20261018-clean" srcset="icon-512.png?v=20261018-clean 2x" alt="Konumum Yemek" />
   </a>
-
-  <section id="partnerHero" class="partner-hero">
-    <p class="partner-kicker">RESTORAN ORTAK PORTALI</p>
-    <h1 class="partner-title">İşletmenizi Konumum Yemek’e ekleyin</h1>
-    <p class="partner-lead">Müşteri yemeği <b>kendi aracından</b> sipariş eder. Mutfak ekranınız arabayı canlı metre ile görür; teslim camdan, 0 metrede. Kurye yok.</p>
-    <div class="partner-points">
-      <div>
-        <span>01</span>
-        <b>Araçtan sipariş</b>
-        <p>Plaka sipariş kimliğidir. Müşteri mobil uygulamadan verir; bu siteden restoran kaydı ve mutfak paneli açılır.</p>
-      </div>
-      <div>
-        <span>02</span>
-        <b>Canlı mutfak radarı</b>
-        <p>Araç yaklaşınca KDS uyarır. Paket cam kenarında hazır olur.</p>
-      </div>
-      <div>
-        <span>03</span>
-        <b>%12 komisyon</b>
-        <p>KDV dahil platform payı. Net %88 üye işyerinin TR IBAN’ına.</p>
-      </div>
-    </div>
-    <p class="note">Bu bir müşteri sipariş sitesi değildir. Müşteri siparişi uygulamadadır. Aşağıdan restoran üyeliği veya mevcut mutfak girişi yapılır.</p>
-  </section>
-  <nav class="public-legal-nav" aria-label="Yasal sayfalar">
-    <a href="hakkimizda.html">Hakkımızda</a>
-    <a href="gizlilik.html">Gizlilik Sözleşmesi</a>
-    <a href="teslimat-iade.html">Teslimat ve İade</a>
-    <a href="mesafeli-satis.html">Mesafeli Satış Sözleşmesi</a>
-    <span class="pay-badges">
-      <img src="pay-iyzico.svg" alt="iyzico ile Öde" />
-      <img src="pay-band.svg" alt="Visa Mastercard Troy iyzico ile Öde" />
-    </span>
-  </nav>
 
   <section class="card login-grid" id="loginCard">
     <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
@@ -225,15 +192,43 @@
     </div>
   </section>
 
-  <aside id="companyLegal" class="company-legal-page">
-    <div class="company-legal">
-      <span class="company-k">OPERATED BY / İŞLETEN</span>
-      <b>Geomind Bilişim ve Yapay Zeka Teknolojileri A.Ş.</b>
-      <p>Konumum Yemek · Samsun, Türkiye</p>
-      <p><a href="mailto:info@konumumyemek.com">info@konumumyemek.com</a></p>
+  <section id="partnerHero" class="partner-hero">
+    <p class="partner-kicker">RESTORAN ORTAK PORTALI</p>
+    <h1 class="partner-title">İşletmenizi Konumum Yemek’e ekleyin</h1>
+    <p class="partner-lead">Araçtan sipariş · camdan teslim · kurye yok. Müşteri uygulamada; bu site restoran paneli.</p>
+    <div class="partner-points">
+      <div>
+        <span>01</span>
+        <b>Araçtan sipariş</b>
+        <p>Plaka sipariş kimliğidir.</p>
+      </div>
+      <div>
+        <span>02</span>
+        <b>Canlı mutfak radarı</b>
+        <p>Yaklaşınca KDS uyarır.</p>
+      </div>
+      <div>
+        <span>03</span>
+        <b>%12 komisyon</b>
+        <p>Net %88 restoran IBAN’ına.</p>
+      </div>
     </div>
-  </aside>
-  <p id="siteCopy" class="site-copy">© 2026 konumumyemek.com. Tüm hakları saklıdır. Bu platform Geomind Bilişim ve Yapay Zeka Teknolojileri Anonim Şirketi tarafından işletilmektedir.</p>
+  </section>
+
+  <footer class="site-footer">
+    <nav id="publicLegalNav" class="public-legal-nav" aria-label="Yasal sayfalar">
+      <a href="hakkimizda.html">Hakkımızda</a>
+      <a href="gizlilik.html">Gizlilik Sözleşmesi</a>
+      <a href="teslimat-iade.html">Teslimat ve İade</a>
+      <a href="mesafeli-satis.html">Mesafeli Satış Sözleşmesi</a>
+      <span class="pay-badges">
+        <img src="pay-band.svg" alt="Visa Mastercard Troy iyzico ile Öde" />
+      </span>
+    </nav>
+    <p id="companyLegal" class="site-firm">Geomind Bilişim ve Yapay Zeka Teknolojileri Anonim Şirketi · VKN 3941446454 · Ondokuz Mayıs V.D. · Adalet Mah. Piri Reis Cad. Yapım Sitesi A Blok No: 4 İç Kapı No: 7 İlkadım / Samsun · <a href="mailto:info@konumumyemek.com">info@konumumyemek.com</a></p>
+    <p id="siteCopy" class="site-copy">© 2026 konumumyemek.com · Konumum Yemek markası Geomind A.Ş. tarafından işletilir.</p>
+  </footer>
+  </div>
 
   <section id="app" class="hidden">
     <div class="bar">

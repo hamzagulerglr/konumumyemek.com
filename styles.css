@@ -291,9 +291,27 @@ h1 {
   border-radius: 18px;
   padding: 18px;
 }
+.gate {
+  min-height: 100dvh;
+  height: 100dvh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  padding: 10px 20px 8px;
+  max-width: 980px;
+  margin: 0 auto;
+}
+.gate .brand-mark { display: none !important; }
+body.desk:has(#app:not(.hidden)) #gate { display: none; }
+.gate .login-grid label { margin: 8px 0 4px; }
+.gate .login-grid input { height: 42px; }
 .login-grid {
   max-width: 520px;
-  margin: 18px auto 28px;
+  width: 100%;
+  margin: 0 auto;
+  flex: 0 1 auto;
+  overflow: auto;
+  padding: 14px 16px;
 }
 label {
   display: block;
@@ -386,39 +404,41 @@ canvas {
   box-shadow: 0 16px 36px rgba(0,0,0,.4);
 }
 .partner-hero {
-  max-width: 640px;
-  margin: 28px auto 0;
-  padding: 0 14px 4px;
+  max-width: none;
+  width: 100%;
+  margin: 10px auto 0;
+  padding: 0;
+  flex: 0 0 auto;
 }
 .partner-kicker {
   margin: 0;
-  font-size: 11px;
+  font-size: 10px;
   letter-spacing: 1.6px;
   font-weight: 800;
   color: var(--neon);
 }
 .partner-hero h1.partner-title {
-  font-size: 28px;
+  font-size: 20px;
   line-height: 1.2;
-  margin: 8px 0 12px;
+  margin: 4px 0 6px;
   text-shadow: none;
 }
 .partner-lead {
-  margin: 0 0 10px;
-  font-size: 15px;
-  line-height: 1.5;
-  color: rgba(255,255,255,.88);
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: rgba(255,255,255,.72);
 }
 .partner-points {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 10px;
-  margin: 0 0 14px;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 8px;
+  margin: 0;
 }
 .partner-points > div {
-  padding: 12px;
-  border-radius: 14px;
-  border: 1px solid rgba(58,241,215,.22);
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(58,241,215,.18);
   background: rgba(255,255,255,.03);
 }
 .partner-points b { display: block; color: #fff; margin: 4px 0; }
@@ -432,54 +452,30 @@ canvas {
 @media (min-width: 700px) {
   .partner-points { grid-template-columns: 1fr 1fr 1fr; }
 }
-.company-legal-page {
-  position: fixed;
-  right: 18px;
-  bottom: 16px;
-  z-index: 20;
-  width: 360px;
-  max-width: calc(100vw - 36px);
-  margin: 0;
-  padding: 0;
+.site-footer {
+  margin-top: auto;
+  padding-top: 8px;
+  flex: 0 0 auto;
 }
-.company-legal {
-  padding: 12px 16px 12px;
-  border-radius: 14px;
-  background: rgba(11, 15, 25, .94);
-  border: 1px solid rgba(58,241,215,.32);
+.site-firm {
+  margin: 6px 0 0;
   font-size: 11px;
   line-height: 1.45;
-  color: rgba(255,255,255,.82);
-  box-shadow: 0 12px 32px rgba(0,0,0,.4);
-  overflow-wrap: anywhere;
+  color: rgba(255,255,255,.38);
+  font-weight: 500;
 }
-.company-legal > b {
-  color: var(--neon);
-  font-size: 13px;
-  display: block;
-  margin: 2px 0 7px;
-  overflow-wrap: normal;
-}
-.company-legal p { margin: 0 0 6px; }
-.company-legal p:last-child { margin: 0; }
-.company-k {
-  display: block;
-  font-size: 9px;
-  letter-spacing: 1.1px;
-  color: var(--muted);
-  font-weight: 800;
-}
+.site-firm a { color: rgba(58,241,215,.55); font-weight: 600; }
+.company-legal-page,
+.company-legal,
+.company-k { display: none; }
 .site-copy {
-  position: fixed;
-  left: 22px;
-  bottom: 18px;
-  z-index: 20;
-  max-width: 360px;
-  margin: 0;
-  font-size: 11px;
-  line-height: 1.45;
-  color: rgba(255,255,255,.42);
-  pointer-events: none;
+  position: static;
+  max-width: none;
+  margin: 2px 0 0;
+  font-size: 10px;
+  line-height: 1.4;
+  color: rgba(255,255,255,.28);
+  pointer-events: auto;
 }
 .legend span { margin-right: 14px; font-size: 12px; font-weight: 700; }
 .g { color: var(--green); }
@@ -793,7 +789,8 @@ body.shop .pay-row .chip { flex: 1 1 42%; }
 }
 @media (max-width: 900px) {
   .board, .grid2, .kds-layout, .kds-cols { grid-template-columns: 1fr; }
-  .login-grid { margin: 20px 14px 12px; max-width: none; }
+  .login-grid { margin: 0 auto; max-width: none; }
+  .gate { height: auto; min-height: 100dvh; overflow: auto; padding: 12px 14px; }
   .brand-mark {
     position: relative;
     top: auto;
@@ -805,15 +802,10 @@ body.shop .pay-row .chip { flex: 1 1 42%; }
     border-radius: 20px;
   }
   .brand-mark img { width: 72px; height: 72px; }
-  .company-legal-page {
-    position: static;
-    max-width: none;
-    margin: 0 14px 12px;
-  }
   .site-copy {
     position: static;
     max-width: none;
-    margin: 0 14px 24px;
+    margin: 2px 0 0;
     pointer-events: auto;
   }
   .chrome { display: none; }
@@ -825,13 +817,14 @@ body.shop .pay-row .chip { flex: 1 1 42%; }
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 16px;
-  margin: 8px 18px 18px;
-  padding: 12px 16px;
-  border-radius: 14px;
-  background: rgba(255,255,255,.04);
-  border: 1px solid rgba(58,241,215,.28);
-  font-size: 13px;
+  gap: 8px 14px;
+  margin: 0;
+  padding: 8px 0 4px;
+  border-radius: 0;
+  background: none;
+  border: 0;
+  border-top: 1px solid rgba(255,255,255,.08);
+  font-size: 12px;
 }
 .public-legal-nav a { text-underline-offset: 3px; }
 .pay-badges {
