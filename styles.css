@@ -452,8 +452,11 @@ canvas {
   max-width: none;
   width: 100%;
   margin: 0;
-  padding: 0 8px 0 0;
+  padding: 48px 12px 12px 0;
   flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 .partner-kicker {
   margin: 0;
@@ -475,18 +478,24 @@ canvas {
   color: rgba(255,255,255,.8);
 }
 .partner-points {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   margin: 0;
   align-self: stretch;
-  align-content: center;
+  min-height: 0;
+  padding: 4px 0;
 }
 .partner-points > div {
-  padding: 12px 14px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 14px 16px;
   border-radius: 14px;
   border: 1px solid rgba(58,241,215,.22);
   background: rgba(255,255,255,.04);
+  min-height: 0;
 }
 .partner-points b { display: block; color: #fff; margin: 4px 0; }
 .partner-points p { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
