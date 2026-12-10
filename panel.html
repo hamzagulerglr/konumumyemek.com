@@ -46,7 +46,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png?v=20261018-clean" />
   <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261018-clean" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="stylesheet" href="styles.css?v=20261210-brand" />
+  <link rel="stylesheet" href="styles.css?v=20261210-legal" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 </head>
 <body class="desk">
@@ -61,14 +61,14 @@
 
   <div class="gate-main">
   <section id="partnerHero" class="partner-hero">
-    <a class="gate-brand" href="https://www.konumumyemek.com/" aria-label="Konumum Yemek ana sayfa">
+    <a class="gate-brand" href="index.html" aria-label="Konumum Yemek ana sayfa" onclick="event.preventDefault(); var b=document.getElementById('modeLoginBtn'); if(b) b.click(); window.scrollTo(0,0); return false;">
       <img src="icon-192.png?v=20261018-clean" alt="" />
       <span>Konumum Yemek</span>
     </a>
     <p class="partner-kicker">RESTORAN ORTAK PORTALI</p>
     <h1 class="partner-title">İşletmenizi Konumum Yemek’e ekleyin</h1>
     <p class="partner-lead">Müşteri yemeği <b>kendi aracından</b> sipariş eder. Mutfak ekranınız arabayı canlı metre ile görür; teslim camdan, 0 metrede. Kurye yok.</p>
-    <p class="note">Bu bir müşteri sipariş sitesi değildir. Müşteri siparişi uygulamadadır. Buradan restoran üyeliği veya mutfak girişi yapılır.</p>
+    <p class="note">Sipariş Konumum Yemek uygulamasından verilir. Bu siteden restoran üyeliği ve mutfak paneli açılır.</p>
   </section>
 
   <section class="card login-grid" id="loginCard">
@@ -223,12 +223,15 @@
       <a href="gizlilik.html">Gizlilik Sözleşmesi</a>
       <a href="teslimat-iade.html">Teslimat ve İade</a>
       <a href="mesafeli-satis.html">Mesafeli Satış</a>
+      <a href="kullanim-sartlari.html">Kullanım Şartları</a>
+      <a href="cerez.html">Çerezler</a>
       <span class="pay-badges">
         <img src="pay-band.svg" alt="Visa Mastercard Troy iyzico ile Öde" />
       </span>
     </nav>
     <p id="companyLegal" class="site-firm">Geomind Bilişim ve Yapay Zeka Teknolojileri A.Ş. · Konumum Yemek · Samsun, Türkiye · <a href="mailto:info@konumumyemek.com">info@konumumyemek.com</a></p>
     <p id="siteCopy" class="site-copy">© 2026 konumumyemek.com</p>
+    <div id="cookieLine" class="cookie-line">Gerekli oturum çerezleri kullanılır. <a href="cerez.html">Çerez Aydınlatması</a> <button type="button" id="cookieOk">Tamam</button></div>
   </footer>
   </div>
 
@@ -283,5 +286,8 @@
     </div>
   </section>
   <script src="app.js?v=20261208-sound"></script>
+  <script>
+  (function(){var el=document.getElementById("cookieLine");var btn=document.getElementById("cookieOk");if(!el)return;try{if(localStorage.getItem("konumum.cookie.ok"))el.style.display="none";}catch(e){}if(btn)btn.onclick=function(){try{localStorage.setItem("konumum.cookie.ok","1");}catch(e){}el.style.display="none";};})();
+  </script>
 </body>
 </html>

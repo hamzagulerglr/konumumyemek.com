@@ -909,6 +909,27 @@ body.shop .pay-row .chip { flex: 1 1 42%; }
   font-size: 12px;
 }
 .public-legal-nav a { text-underline-offset: 3px; }
+.cookie-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 6px;
+  font-size: 11px;
+  color: rgba(255,255,255,.4);
+}
+.cookie-line a { color: rgba(58,241,215,.7); font-weight: 600; }
+.cookie-line button {
+  cursor: pointer;
+  border: 1px solid rgba(58,241,215,.35);
+  background: transparent;
+  color: var(--neon);
+  border-radius: 8px;
+  height: 24px;
+  padding: 0 10px;
+  font-size: 11px;
+  font-weight: 700;
+}
 .pay-badges {
   display: flex;
   align-items: center;
