@@ -307,9 +307,9 @@ body.desk:has(#app:not(.hidden)) #gate { display: none; }
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(200px, 1fr) minmax(340px, 440px) minmax(200px, 260px);
+  grid-template-columns: minmax(200px, 1fr) minmax(340px, 460px) minmax(200px, 260px);
   gap: 20px 24px;
-  align-items: center;
+  align-items: stretch;
 }
 .gate .login-grid label { margin: 8px 0 4px; }
 .gate .login-grid input { height: 42px; }
@@ -336,9 +336,28 @@ body.desk:has(#app:not(.hidden)) #gate { display: none; }
   max-width: none;
   width: 100%;
   margin: 0;
-  overflow: auto;
-  padding: 14px 16px;
+  overflow: hidden;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 100%;
 }
+.login-head {
+  flex: 0 0 auto;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(255,255,255,.08);
+}
+.login-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-top: 6px;
+}
+.gate .login-grid .grid2 { gap: 6px; }
+.gate .login-grid #registerFormPane label { margin: 5px 0 2px; font-size: 10px; }
+.gate .login-grid #registerFormPane input { height: 36px; font-size: 13px; }
+.gate .login-grid #registerBtn { height: 42px; margin-top: 8px; }
 label {
   display: block;
   font-size: 11px;
