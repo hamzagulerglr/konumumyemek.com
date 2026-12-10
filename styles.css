@@ -820,3 +820,39 @@ body.shop .pay-row .chip { flex: 1 1 42%; }
   .bar { padding-right: 16px; }
   .venue-grid { grid-template-columns: 1fr; }
 }
+
+.public-legal-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+  margin: 8px 18px 18px;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: rgba(255,255,255,.04);
+  border: 1px solid rgba(58,241,215,.28);
+  font-size: 13px;
+}
+.public-legal-nav a { text-underline-offset: 3px; }
+.pay-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+.pay-badges img { display: block; height: 32px; width: auto; max-width: min(456px, 100%); }
+.legal-doc-body { max-width: 820px; margin: 0 auto; padding: 28px 18px 64px; }
+.legal-doc-body article {
+  margin-top: 18px;
+  padding: 22px 22px 28px;
+  border-radius: 16px;
+  background: rgba(255,255,255,.04);
+  border: 1px solid rgba(58,241,215,.22);
+  line-height: 1.65;
+  font-size: 15px;
+  color: rgba(255,255,255,.9);
+}
+.legal-doc-body h1 { margin: 0 0 8px; font-size: 26px; }
+.legal-doc-body h2 { margin: 22px 0 8px; font-size: 17px; color: var(--neon); }
+.legal-doc-body p, .legal-doc-body li { color: rgba(255,255,255,.86); }
+.legal-doc-body .note { color: var(--muted); font-size: 13px; }
