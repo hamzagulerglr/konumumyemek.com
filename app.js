@@ -1572,10 +1572,14 @@ async function setOrderStatus(id, status, prep, cancelReason) {
       if (prep) patch.prep_minutes = Number(prep);
       if (cancelReason) patch.cancel_reason = cancelReason;
       await sbClient.from("orders").update(patch).eq("id", id);
-      await sbClient.from("live_tracking").update({
-        order_status: status,
-        updated_at: new Date().toISOString()
-      }).eq("order_id", id);
+      if (status === "iptal") {
+        await sbClient.from("live_tracking").delete().eq("order_id", id);
+      } else {
+        await sbClient.from("live_tracking").update({
+          order_status: status,
+          updated_at: new Date().toISOString()
+        }).eq("order_id", id);
+      }
     } catch { /* ignore */ }
   }
   await persist();
