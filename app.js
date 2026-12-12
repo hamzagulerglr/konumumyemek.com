@@ -146,6 +146,30 @@ function filterActiveBoardOrders(orders) {
 const PHOTOS = ["🍔", "🍟", "🥤", "🍗", "🌯", "🍕", "🥯", "🥩", "🥗", "🍵", "🫖", "🥛", "🧃", "🧅", "🍽️"];
 const ALLERGENS = ["Gluten", "Süt", "Yumurta", "Susam", "Soya", "Fındık", "Ceviz", "Hardal"];
 const STATUS_STEPS = ["iletildi", "kabul", "hazir", "yolda", "teslim"];
+function normalizeKitchenStatus(raw) {
+  const s = String(raw || "").toLowerCase();
+  if (s === "kapida") return "kapıda";
+  if (["iletildi", "kabul", "hazir", "yolda", "kapıda", "teslim", "iptal"].includes(s)) return s;
+  return "";
+}
+function kitchenStatusRank(raw) {
+  const n = normalizeKitchenStatus(raw);
+  if (n === "iptal") return 99;
+  if (n === "kapıda") return STATUS_STEPS.indexOf("yolda");
+  const i = STATUS_STEPS.indexOf(n);
+  return i < 0 ? -1 : i;
+}
+function pickKitchenStatus(orderStatus, trackingStatus, existingStatus) {
+  const fromOrder = normalizeKitchenStatus(orderStatus);
+  const fromExist = normalizeKitchenStatus(existingStatus);
+  const fromTr = normalizeKitchenStatus(trackingStatus);
+  if (fromOrder === "iptal" || fromExist === "iptal") return "iptal";
+  let chosen = fromOrder || fromExist || fromTr || "iletildi";
+  if (fromExist && fromExist !== "iptal" && chosen !== "iptal" && kitchenStatusRank(fromExist) > kitchenStatusRank(chosen)) {
+    chosen = fromExist;
+  }
+  return chosen;
+}
 const STATUS_LABEL = {
   iletildi: "İletildi",
   kabul: "Mutfak kabul",
@@ -360,7 +384,7 @@ function guessCat(name) {
   return "Ana yemek";
 }
 
-function mapSupabaseOrderRow(o = {}, tr = {}) {
+function mapSupabaseOrderRow(o = {}, tr = {}, existing = {}) {
   const lat = Number(tr.latitude ?? o.latitude ?? 41.3320);
   const lon = Number(tr.longitude ?? o.longitude ?? 36.2730);
   const restId = o.restaurant_id || tr.restaurant_id || o.restaurantId || (session && session.id) || "";
@@ -376,10 +400,11 @@ function mapSupabaseOrderRow(o = {}, tr = {}) {
     }
   }
   const meters = Math.max(0, Number(rawMeters));
-  const rawStatus = String(tr.order_status || tr.status || o.order_status || o.status || "yolda").toLowerCase();
-  const status = ["iletildi", "kabul", "hazir", "yolda", "kapıda", "kapida", "teslim", "iptal"].includes(rawStatus)
-    ? rawStatus
-    : "yolda";
+  const status = pickKitchenStatus(
+    o.order_status || o.status,
+    tr.order_status || tr.status,
+    existing.status
+  );
   const active = !["teslim", "iptal"].includes(status);
   const resolvedId = String(o.id || tr.order_id || tr.id || "sim-live-1");
   return sanitizeOrderIdentity({
@@ -591,18 +616,22 @@ async function fetchDirectSupabaseState() {
       const key = tr && (tr.order_id || tr.id);
       if (key) trById[String(key)] = tr;
     });
+    const existingById = {};
+    (runtime.orders || []).forEach((row) => {
+      if (row && row.id) existingById[String(row.id)] = row;
+    });
     const merged = [];
     const seenIds = new Set();
     safeOrd.forEach((o) => {
       const key = String(o.id);
       seenIds.add(key);
-      merged.push(mapSupabaseOrderRow(o, trById[key] || {}));
+      merged.push(mapSupabaseOrderRow(o, trById[key] || {}, existingById[key] || {}));
     });
     safeTr.forEach((tr) => {
       const key = String(tr.order_id || tr.id || "sim-live-1");
       if (!seenIds.has(key) && !String(key).startsWith("__state_")) {
         seenIds.add(key);
-        merged.push(mapSupabaseOrderRow({}, tr));
+        merged.push(mapSupabaseOrderRow({}, tr, existingById[key] || {}));
       }
     });
     if (merged.length > 0) {
@@ -782,7 +811,7 @@ function resetRegisterForm() {
     if (el) el.value = "";
   });
   if ($("regHours")) $("regHours").value = "09:00-23:00";
-  if ($("regKvkkOk")) $("regKvkkOk").checked = true;
+  if ($("regKvkkOk")) $("regKvkkOk").checked = false;
   if ($("regMerchantContractOk")) $("regMerchantContractOk").checked = true;
   if ($("regFoodSafetyOk")) $("regFoodSafetyOk").checked = true;
   if ($("regErr")) $("regErr").textContent = "";
@@ -1248,10 +1277,11 @@ function applyCloudEvent(event) {
     const next = [];
     let found = false;
     (runtime.orders || []).forEach((row) => {
-      if (row.id === event.order.id) {
+      if (String(row.id) === String(event.order.id)) {
         next.push({
           ...row,
           ...event.order,
+          status: pickKitchenStatus(event.order.status, null, row.status),
           createdAt: event.order.createdAt || event.order.created_at || row.createdAt || row.created_at || ""
         });
         found = true;
@@ -1298,7 +1328,7 @@ function connectRealtime() {
             plate: tr.plate || tr.car_plate || "34 KNM 55",
             order_status: tr.order_status || tr.status || "yolda"
           };
-          const mapped = mapSupabaseOrderRow(existing, tr);
+          const mapped = mapSupabaseOrderRow(existing, tr, existing);
           sub500Alarmed.delete(mapped.id);
           applyCloudEvent({
             type: "order.upsert",
@@ -1329,7 +1359,7 @@ function connectRealtime() {
             } catch { /* ignore */ }
             return;
           }
-          const existing = (runtime.orders || []).find((o) => o.id === ord.id) || {};
+          const existing = (runtime.orders || []).find((o) => String(o.id) === String(ord.id)) || {};
           const mapped = mapSupabaseOrderRow(ord, {
             latitude: existing.latitude,
             longitude: existing.longitude,
@@ -1337,7 +1367,7 @@ function connectRealtime() {
             eta_seconds: existing.eta_seconds,
             trigger_alarm: existing.trigger_alarm,
             at_door: ord.at_door ?? existing.atDoor
-          });
+          }, existing);
           applyCloudEvent({
             type: "order.upsert",
             order: mapped,
