@@ -38,21 +38,55 @@ function haversineMeters(lat1, lon1, lat2, lon2) {
 
 const $ = (id) => document.getElementById(id);
 let soundMuted = localStorage.getItem("konumum.web.muted") === "1";
+let audioCtx = null;
 
-function playTones(freqs, wave = "triangle", ms = 140) {
+function getAudioCtx() {
+  if (!REAL_AUDIO) return null;
+  if (!audioCtx || audioCtx.state === "closed") {
+    try { audioCtx = new REAL_AUDIO(); } catch { return null; }
+  }
+  return audioCtx;
+}
+
+function unlockAudio() {
+  if (soundMuted) return;
+  const ctx = getAudioCtx();
+  if (!ctx) return;
+  try {
+    if (ctx.state === "suspended") ctx.resume();
+    const buf = ctx.createBuffer(1, 1, 22050);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    src.start(0);
+  } catch { /* autoplay */ }
+}
+
+["pointerdown", "keydown", "touchstart", "click"].forEach((ev) => {
+  document.addEventListener(ev, unlockAudio, { capture: true });
+});
+
+function playTones(freqs, wave = "triangle", ms = 180) {
   if (soundMuted || !REAL_AUDIO) return;
   try {
-    const ctx = new REAL_AUDIO();
+    unlockAudio();
+    const ctx = getAudioCtx();
+    if (!ctx) return;
+    const master = ctx.createGain();
+    master.gain.value = 0.32;
+    master.connect(ctx.destination);
     freqs.forEach((freq, i) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = wave;
       osc.frequency.value = freq;
-      gain.gain.value = 0.08;
+      gain.gain.setValueAtTime(0.001, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.4, ctx.currentTime + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + ((i * (ms + 30) + ms) / 1000));
       osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(ctx.currentTime + (i * (ms + 20)) / 1000);
-      osc.stop(ctx.currentTime + (i * (ms + 20) + ms) / 1000);
+      gain.connect(master);
+      osc.start(ctx.currentTime + (i * (ms + 30)) / 1000);
+      osc.stop(ctx.currentTime + (i * (ms + 30) + ms) / 1000);
     });
   } catch { /* autoplay */ }
 }
@@ -62,15 +96,7 @@ function paintMute() {
   if (!btn) return;
   btn.textContent = soundMuted ? "🔇 Sessiz" : "🔊 Ses açık";
   btn.classList.toggle("muted", soundMuted);
-  const Silent = function AudioContext() {
-    this.createOscillator = () => ({ connect() {}, start() {}, stop() {}, frequency: { value: 0 }, type: "sine" });
-    this.createGain = () => ({ connect() {}, gain: { value: 0 } });
-    this.destination = {};
-    this.currentTime = 0;
-    this.close = () => {};
-  };
-  window.AudioContext = soundMuted ? Silent : REAL_AUDIO;
-  window.webkitAudioContext = soundMuted ? Silent : REAL_AUDIO;
+  if (!soundMuted) unlockAudio();
 }
 
 let seed = null;
@@ -580,8 +606,14 @@ async function fetchDirectSupabaseState() {
       }
     });
     if (merged.length > 0) {
+      const prevIds = new Set((runtime.orders || []).map((o) => String(o.id)));
       const existing = (runtime.orders || []).filter((o) => !seenIds.has(String(o.id)) && !isSystemStateOrderRow(o));
       runtime.orders = filterActiveBoardOrders([...merged, ...existing]);
+      if (session) {
+        merged.forEach((o) => {
+          if (!prevIds.has(String(o.id))) ticketPing(o);
+        });
+      }
     }
     if (gotState) {
       localStorage.setItem("konumum.web.runtime", JSON.stringify(runtime));
@@ -624,13 +656,13 @@ async function boot() {
     runtime.orders = [];
   }
   runtime.orders = filterActiveBoardOrders(runtime.orders);
-  (runtime.orders || []).forEach((order) => {
-    if (order.id) seenTickets.add(order.id);
-  });
   bindStaffChips();
   paintShell();
   paintMute();
   await fetchDirectSupabaseState();
+  (runtime.orders || []).forEach((order) => {
+    if (order.id) seenTickets.add(order.id);
+  });
   stripDemoStores();
   await syncLocalAccountsToCloud();
   const saved = localStorage.getItem("konumum.web.session");
@@ -1099,6 +1131,7 @@ async function tryRegister() {
 }
 
 function enter(persistSession, user = session) {
+  unlockAudio();
   session = user;
   session.role = "restaurant";
   if (session.superAdmin) session.staffRole = "yonetici";
@@ -1169,17 +1202,18 @@ function doorAlarm(order) {
 }
 
 function ticketPing(order) {
-  if (!order || seenTickets.has(order.id)) return;
-  seenTickets.add(order.id);
-  if (!session) return;
+  if (!order || !order.id || !session) return;
   if (order.restaurantId !== session.id) return;
+  if (["teslim", "iptal"].includes(order.status)) return;
+  if (seenTickets.has(order.id)) return;
+  seenTickets.add(order.id);
   const banner = $("ticketAlarm");
   if (banner) {
     banner.textContent = `🔔 Yeni araç siparişi · ${order.plate || ""} · ${formatDistanceEta(order.meters)}`;
     banner.classList.add("on");
     setTimeout(() => banner.classList.remove("on"), 4200);
   }
-  playTones([587, 784], "triangle", 160);
+  playTones([523, 659, 784, 1046], "square", 220);
 }
 
 const sub500Alarmed = new Set();
@@ -1227,7 +1261,7 @@ function applyCloudEvent(event) {
     runtime.orders = next;
     if (Number(event.order.meters) === 0) doorAlarm(event.order);
     else if (event.trigger_alarm || event.order.trigger_alarm) approach500Alarm(event.order);
-    if (event.order.status === "iletildi") ticketPing(event.order);
+    ticketPing(event.order);
   }
   if (event.type === "order.door") doorAlarm(event.order);
   if (event.type === "menus" && event.menus) runtime.menus = event.menus;
@@ -1388,7 +1422,7 @@ async function syncState() {
   (runtime.orders || []).forEach((order) => {
     if (Number(order.meters) === 0 || order.atDoor) doorAlarm(order);
     else if (Number(order.meters) > 0 && Number(order.meters) < ALARM_THRESHOLD_M) approach500Alarm(order);
-    if (order.status === "iletildi") ticketPing(order);
+    ticketPing(order);
   });
   if (!session) return;
   if (tab === "home") {
