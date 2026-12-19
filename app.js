@@ -103,6 +103,8 @@ let seed = null;
 let runtime = { menuExtras: {}, menus: {}, profiles: {}, campaigns: [], orders: [] };
 let session = null;
 let tab = "home";
+let liveMenuFlash = "";
+let menuEditIndex = null;
 let poll = null;
 let socket = null;
 let orderFilter = "all";
@@ -145,14 +147,31 @@ function filterActiveBoardOrders(orders) {
 
 const PHOTOS = ["🍔", "🍟", "🥤", "🍗", "🌯", "🍕", "🥯", "🥩", "🥗", "🍵", "🫖", "🥛", "🧃", "🧅", "🍽️"];
 const ALLERGENS = ["Gluten", "Süt", "Yumurta", "Susam", "Soya", "Fındık", "Ceviz", "Hardal"];
-const STATUS_STEPS = ["iletildi", "kabul", "hazir", "yolda", "teslim"];
+const STATUS_STEPS = ["iletildi", "kabul", "hazir", "teslim"];
+function normalizeKitchenStatus(raw) {
+  const s = String(raw || "").toLowerCase();
+  if (s === "kapida" || s === "kapıda" || s === "yolda") return "hazir";
+  if (["iletildi", "kabul", "hazir", "teslim", "iptal"].includes(s)) return s;
+  return "";
+}
+function kitchenStatusRank(raw) {
+  const n = normalizeKitchenStatus(raw);
+  if (n === "iptal") return 99;
+  const i = STATUS_STEPS.indexOf(n);
+  return i < 0 ? -1 : i;
+}
+function pickKitchenStatus(orderStatus, trackingStatus, existingStatus) {
+  const fromOrder = normalizeKitchenStatus(orderStatus);
+  const fromExist = normalizeKitchenStatus(existingStatus);
+  if (fromOrder === "iptal" || fromExist === "iptal") return "iptal";
+  if (fromOrder) return fromOrder;
+  if (fromExist) return fromExist;
+  return "iletildi";
+}
 const STATUS_LABEL = {
   iletildi: "İletildi",
   kabul: "Mutfak kabul",
   hazir: "Hazır",
-  yolda: "Yolda",
-  kapıda: "Kapıda",
-  kapida: "Kapıda",
   teslim: "Teslim",
   iptal: "İptal"
 };
@@ -360,7 +379,7 @@ function guessCat(name) {
   return "Ana yemek";
 }
 
-function mapSupabaseOrderRow(o = {}, tr = {}) {
+function mapSupabaseOrderRow(o = {}, tr = {}, existing = {}) {
   const lat = Number(tr.latitude ?? o.latitude ?? 41.3320);
   const lon = Number(tr.longitude ?? o.longitude ?? 36.2730);
   const restId = o.restaurant_id || tr.restaurant_id || o.restaurantId || (session && session.id) || "";
@@ -376,10 +395,11 @@ function mapSupabaseOrderRow(o = {}, tr = {}) {
     }
   }
   const meters = Math.max(0, Number(rawMeters));
-  const rawStatus = String(tr.order_status || tr.status || o.order_status || o.status || "yolda").toLowerCase();
-  const status = ["iletildi", "kabul", "hazir", "yolda", "kapıda", "kapida", "teslim", "iptal"].includes(rawStatus)
-    ? rawStatus
-    : "yolda";
+  const status = pickKitchenStatus(
+    o.order_status || o.status,
+    tr.order_status || tr.status,
+    existing.status
+  );
   const active = !["teslim", "iptal"].includes(status);
   const resolvedId = String(o.id || tr.order_id || tr.id || "sim-live-1");
   return sanitizeOrderIdentity({
@@ -398,7 +418,7 @@ function mapSupabaseOrderRow(o = {}, tr = {}) {
     stall: Number(o.stall ?? 0),
     speaker: Number(o.speaker ?? 0),
     speakerMatched: Boolean(o.speaker_matched ?? o.speakerMatched),
-    atDoor: Boolean(o.at_door ?? tr.at_door ?? o.atDoor ?? meters === 0),
+    atDoor: Boolean(o.at_door ?? tr.at_door ?? o.atDoor),
     seenCar: Boolean(o.seen_car ?? o.seenCar),
     source: o.source || "supabase-live",
     latitude: lat,
@@ -508,6 +528,27 @@ function supabaseHeaders(prefer) {
   return h;
 }
 
+function mergeMenusSafe(base, incoming) {
+  const out = { ...(base || {}) };
+  Object.entries(incoming || {}).forEach(([id, dishes]) => {
+    if (Array.isArray(dishes) && dishes.length) out[id] = dishes;
+  });
+  return out;
+}
+
+function menusForPersist() {
+  const merged = mergeMenusSafe({}, runtime.menus);
+  if (session && session.id) {
+    const live = menuOf(session);
+    if (live.length) {
+      merged[session.id] = live;
+      runtime.menus = runtime.menus || {};
+      runtime.menus[session.id] = live;
+    }
+  }
+  return merged;
+}
+
 function applyStateRecord(key, payload) {
   if (!key || !payload) return false;
   if (key === "profiles") {
@@ -519,7 +560,7 @@ function applyStateRecord(key, payload) {
     return true;
   }
   if (["menus", "menuExtras"].includes(key)) {
-    runtime[key] = { ...(runtime[key] || {}), ...payload };
+    runtime[key] = mergeMenusSafe(runtime[key], payload);
     return true;
   }
   if (key === "campaigns" && Array.isArray(payload) && payload.length) {
@@ -591,18 +632,22 @@ async function fetchDirectSupabaseState() {
       const key = tr && (tr.order_id || tr.id);
       if (key) trById[String(key)] = tr;
     });
+    const existingById = {};
+    (runtime.orders || []).forEach((row) => {
+      if (row && row.id) existingById[String(row.id)] = row;
+    });
     const merged = [];
     const seenIds = new Set();
     safeOrd.forEach((o) => {
       const key = String(o.id);
       seenIds.add(key);
-      merged.push(mapSupabaseOrderRow(o, trById[key] || {}));
+      merged.push(mapSupabaseOrderRow(o, trById[key] || {}, existingById[key] || {}));
     });
     safeTr.forEach((tr) => {
       const key = String(tr.order_id || tr.id || "sim-live-1");
       if (!seenIds.has(key) && !String(key).startsWith("__state_")) {
         seenIds.add(key);
-        merged.push(mapSupabaseOrderRow({}, tr));
+        merged.push(mapSupabaseOrderRow({}, tr, existingById[key] || {}));
       }
     });
     if (merged.length > 0) {
@@ -646,6 +691,7 @@ async function boot() {
     try {
       const parsed = JSON.parse(local);
       runtime.menuExtras = { ...parsed.menuExtras, ...runtime.menuExtras };
+      runtime.menus = mergeMenusSafe(runtime.menus, parsed.menus);
       runtime.profiles = mergeProfilesSafe(runtime.profiles, parsed.profiles);
       if (Array.isArray(parsed.orders)) {
         runtime.orders = parsed.orders;
@@ -782,7 +828,7 @@ function resetRegisterForm() {
     if (el) el.value = "";
   });
   if ($("regHours")) $("regHours").value = "09:00-23:00";
-  if ($("regKvkkOk")) $("regKvkkOk").checked = true;
+  if ($("regKvkkOk")) $("regKvkkOk").checked = false;
   if ($("regMerchantContractOk")) $("regMerchantContractOk").checked = true;
   if ($("regFoodSafetyOk")) $("regFoodSafetyOk").checked = true;
   if ($("regErr")) $("regErr").textContent = "";
@@ -1190,6 +1236,7 @@ function stopTimers() {
 
 function doorAlarm(order) {
   if (!order || alarmed.has(order.id)) return;
+  if (order.status !== "hazir") return;
   if (Number(order.meters) !== 0 && !order.atDoor && !["kapıda", "kapida"].includes(order.status)) return;
   alarmed.add(order.id);
   const banner = $("doorAlarm");
@@ -1248,10 +1295,11 @@ function applyCloudEvent(event) {
     const next = [];
     let found = false;
     (runtime.orders || []).forEach((row) => {
-      if (row.id === event.order.id) {
+      if (String(row.id) === String(event.order.id)) {
         next.push({
           ...row,
           ...event.order,
+          status: pickKitchenStatus(event.order.status, null, row.status),
           createdAt: event.order.createdAt || event.order.created_at || row.createdAt || row.created_at || ""
         });
         found = true;
@@ -1275,7 +1323,7 @@ function applyCloudEvent(event) {
     draw();
   }
   if (tab === "orders") renderOrders();
-  if (tab === "menu") renderMenu();
+  if (tab === "liveMenu") renderLiveMenu();
   if (tab === "campaigns") renderCampaigns();
   if (tab === "reports") renderReports();
   if (tab === "profile") renderProfile();
@@ -1296,9 +1344,9 @@ function connectRealtime() {
             id: rowId,
             restaurant_id: tr.restaurant_id || (session && session.id) || "",
             plate: tr.plate || tr.car_plate || "34 KNM 55",
-            order_status: tr.order_status || tr.status || "yolda"
+            order_status: tr.order_status || tr.status || "iletildi"
           };
-          const mapped = mapSupabaseOrderRow(existing, tr);
+          const mapped = mapSupabaseOrderRow(existing, tr, existing);
           sub500Alarmed.delete(mapped.id);
           applyCloudEvent({
             type: "order.upsert",
@@ -1329,7 +1377,7 @@ function connectRealtime() {
             } catch { /* ignore */ }
             return;
           }
-          const existing = (runtime.orders || []).find((o) => o.id === ord.id) || {};
+          const existing = (runtime.orders || []).find((o) => String(o.id) === String(ord.id)) || {};
           const mapped = mapSupabaseOrderRow(ord, {
             latitude: existing.latitude,
             longitude: existing.longitude,
@@ -1337,7 +1385,7 @@ function connectRealtime() {
             eta_seconds: existing.eta_seconds,
             trigger_alarm: existing.trigger_alarm,
             at_door: ord.at_door ?? existing.atDoor
-          });
+          }, existing);
           applyCloudEvent({
             type: "order.upsert",
             order: mapped,
@@ -1401,7 +1449,7 @@ async function syncState() {
         const parsed = JSON.parse(local);
         if (Array.isArray(parsed.orders)) runtime.orders = filterActiveBoardOrders(parsed.orders);
         runtime.menuExtras = { ...runtime.menuExtras, ...parsed.menuExtras };
-        runtime.menus = { ...(runtime.menus || {}), ...(parsed.menus || {}) };
+        runtime.menus = mergeMenusSafe(runtime.menus, parsed.menus);
         runtime.campaigns = parsed.campaigns || runtime.campaigns;
         runtime.profiles = { ...runtime.profiles, ...parsed.profiles };
       } catch { /* ignore */ }
@@ -1411,7 +1459,7 @@ async function syncState() {
         if (fileData && Array.isArray(fileData.orders)) {
           runtime.orders = filterActiveBoardOrders(fileData.orders);
           runtime.menuExtras = { ...runtime.menuExtras, ...fileData.menuExtras };
-          runtime.menus = { ...(runtime.menus || {}), ...(fileData.menus || {}) };
+          runtime.menus = mergeMenusSafe(runtime.menus, fileData.menus);
           runtime.campaigns = fileData.campaigns || runtime.campaigns;
           runtime.profiles = { ...runtime.profiles, ...fileData.profiles };
         }
@@ -1431,6 +1479,7 @@ async function syncState() {
     draw();
   }
   if (tab === "orders") renderOrders();
+  if (tab === "liveMenu") renderLiveMenu();
   if (tab === "hq") renderHq();
 }
 
@@ -1439,12 +1488,16 @@ function renderTabs() {
     canKitchen() ? ["home", "Mutfak & Canlı Takip (KDS)"] : null,
     ["orders", "Gelen Siparişler"],
     canKitchen() ? ["menu", "Menü & Stok (86)"] : null,
-    canManage() ? ["campaigns", "Kampanyalar"] : null,
+    canKitchen() ? ["liveMenu", "Canlı menü"] : null,
+    canManage() && !isSuperAdmin() ? ["campaigns", "Kampanyalar"] : null,
     canManage() || canCash() ? ["reports", "Rapor & Hakediş"] : null,
     ["profile", "Restoran Profili"],
     ["legal", "Hukuk & KVKK"],
     isSuperAdmin() ? ["hq", "👑 Genel Merkez (Patron)"] : null
   ].filter(Boolean);
+  if (!items.some(([id]) => id === tab)) {
+    tab = canKitchen() ? "home" : "orders";
+  }
 
   $("tabs").innerHTML = items.map(([id, title]) => {
     const ico = id === "home" ? `<span class="ico">🍳</span>` : "";
@@ -1469,11 +1522,12 @@ function renderTabs() {
 }
 
 function showTab(id) {
+  if (id !== "liveMenu") liveMenuFlash = "";
   tab = id;
   renderTabs();
   const restaurantHome = id === "home";
   $("navPane").classList.toggle("hidden", !restaurantHome);
-  ["orders", "menu", "campaigns", "reports", "profile", "legal", "hq"].forEach((name) => {
+  ["orders", "menu", "liveMenu", "campaigns", "reports", "profile", "legal", "hq"].forEach((name) => {
     const pane = $(name + "Pane");
     if (pane) pane.classList.toggle("hidden", name !== id);
   });
@@ -1485,6 +1539,7 @@ function showTab(id) {
   }
   if (id === "orders") renderOrders();
   if (id === "menu") renderMenu();
+  if (id === "liveMenu") renderLiveMenu();
   if (id === "campaigns") renderCampaigns();
   if (id === "reports") renderReports();
   if (id === "profile") renderProfile();
@@ -1495,8 +1550,8 @@ function showTab(id) {
 function statusRail(status, cancelReason) {
   if (status === "iptal") return `<span class="st bad">İptal Edildi${cancelReason ? " · " + esc(cancelReason) : ""}</span>`;
   return STATUS_STEPS.map((step) => {
-    const on = status === step || (step === "yolda" && ["kapıda", "kapida"].includes(status));
-    const done = STATUS_STEPS.indexOf(step) < STATUS_STEPS.indexOf(status === "kapıda" || status === "kapida" ? "yolda" : status);
+    const on = status === step;
+    const done = STATUS_STEPS.indexOf(step) < STATUS_STEPS.indexOf(status);
     return `<span class="st ${on ? "on" : done ? "done" : ""}">${STATUS_LABEL[step]}</span>`;
   }).join("");
 }
@@ -1518,7 +1573,7 @@ function orderActions(order) {
   if (status === "kabul") {
     return `<div class="act"><button class="ok" data-st="hazir" data-oid="${esc(order.id)}">Paket Hazır</button>${slip}</div>`;
   }
-  if (["hazir", "yolda", "kapıda", "kapida"].includes(status)) {
+  if (status === "hazir") {
     return `<div class="act">${slip}<button class="ok" data-st="teslim" data-oid="${esc(order.id)}">Camdan Teslim</button></div>`;
   }
   if (status === "teslim") return `<div class="act">${slip}</div>`;
@@ -1542,10 +1597,14 @@ async function setOrderStatus(id, status, prep, cancelReason) {
       if (prep) patch.prep_minutes = Number(prep);
       if (cancelReason) patch.cancel_reason = cancelReason;
       await sbClient.from("orders").update(patch).eq("id", id);
-      await sbClient.from("live_tracking").update({
-        order_status: status,
-        updated_at: new Date().toISOString()
-      }).eq("order_id", id);
+      if (status === "iptal") {
+        await sbClient.from("live_tracking").delete().eq("order_id", id);
+      } else {
+        await sbClient.from("live_tracking").update({
+          order_status: status,
+          updated_at: new Date().toISOString()
+        }).eq("order_id", id);
+      }
     } catch { /* ignore */ }
   }
   await persist();
@@ -1577,16 +1636,20 @@ function bindOrderActions(root) {
 
 function driveNote(order) {
   if (["teslim", "iptal"].includes(order.status)) return "";
-  if (order.atDoor || Number(order.meters) === 0 || ["kapıda", "kapida"].includes(order.status)) {
-    return "<div class='note' style='color:#FF4272;font-weight:800;margin-top:4px'>🚨 KAPIDA · 0 m · Camdan teslim</div>";
+  const near = order.atDoor || Number(order.meters) <= 25;
+  if (!near) return "";
+  if (order.status === "hazir") {
+    return "<div class='note' style='color:#FF4272;font-weight:800;margin-top:4px'>🚨 KAPIDA · Camdan teslim</div>";
   }
-  return "";
+  return "<div class='note' style='color:#3AF1D7;font-weight:800;margin-top:4px'>📍 Araç restoranda · Mutfak henüz almadı</div>";
 }
 
 function ticketCard(order, isNew) {
   const p = proximity(order.meters);
   const open = !["teslim", "iptal"].includes(order.status);
-  const atDoor = Number(order.meters) === 0 || order.atDoor || ["kapıda", "kapida"].includes(order.status);
+  const kitchenReady = order.status === "hazir";
+  const near = Number(order.meters) <= 25 || order.atDoor;
+  const atDoor = kitchenReady && near;
   const col = atDoor ? "#FF4272" : p.color;
   return `<div class="ticket ${isNew ? "new" : ""}" style="${atDoor && open ? "border-color:#FF4272;box-shadow:0 0 16px rgba(255,66,114,.3)" : ""}">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
@@ -1609,7 +1672,7 @@ function renderKds() {
   const rows = (runtime.orders || []).filter((o) => o.restaurantId === session.id);
   const newCount = rows.filter((o) => o.status === "iletildi").length;
   const prepCount = rows.filter((o) => o.status === "kabul").length;
-  const doorCount = rows.filter((o) => !["teslim", "iptal"].includes(o.status) && (Number(o.meters) === 0 || o.atDoor || ["kapıda", "kapida"].includes(o.status))).length;
+  const doorCount = rows.filter((o) => o.status === "hazir" && (Number(o.meters) <= 25 || o.atDoor)).length;
   const doneCount = rows.filter((o) => o.status === "teslim").length;
 
   const summary = $("kdsSummary");
@@ -1629,7 +1692,7 @@ function renderKds() {
   board.innerHTML =
     col("yeni", "Yeni", (o) => o.status === "iletildi") +
     col("prep", "Hazırlanıyor", (o) => o.status === "kabul") +
-    col("thru", "Yolda / Kapıda", (o) => ["hazir", "yolda", "kapıda", "kapida"].includes(o.status)) +
+    col("thru", "Hazır", (o) => o.status === "hazir") +
     col("done", "Teslim Edildi", (o) => o.status === "teslim");
   bindOrderActions(board);
 }
@@ -1866,91 +1929,161 @@ function renderOrders() {
   bindOrderActions($("ordersPane"));
 }
 
+function dishFromForm() {
+  const name = ($("dishName")?.value || "").trim();
+  const price = Number($("dishPrice")?.value);
+  if (!name || !price) return null;
+  const editing = menuEditIndex != null ? menuOf(session)[menuEditIndex] : null;
+  const allergens = [...(document.querySelectorAll("#dishAllergens .tag.on") || [])]
+    .map((btn) => btn.dataset.a)
+    .filter(Boolean);
+  return {
+    id: (editing && editing.id) || ("web-" + Date.now()),
+    name,
+    price,
+    photo: ($("dishPhoto")?.value || "").trim() || (editing && editing.photo) || "🍽️",
+    photoBg: (editing && editing.photoBg) || "#1a2433",
+    kcal: Number($("dishKcal")?.value || 0),
+    stock: Number($("dishStock")?.value || 40),
+    category: $("dishCat")?.value || "Ana yemek",
+    allergens,
+    variations: parseVars($("dishVars")?.value || "Standart:0"),
+    soldOut: Boolean($("dishSold")?.checked)
+  };
+}
+
+function clearDishForm() {
+  if ($("dishName")) $("dishName").value = "";
+  if ($("dishPrice")) $("dishPrice").value = "";
+  if ($("dishKcal")) $("dishKcal").value = "";
+  if ($("dishStock")) $("dishStock").value = "40";
+  if ($("dishCat")) $("dishCat").value = CATS[0];
+  if ($("dishPhoto")) $("dishPhoto").value = "";
+  if ($("dishVars")) $("dishVars").value = "Standart:0";
+  if ($("dishSold")) $("dishSold").checked = false;
+  [...(document.querySelectorAll("#dishAllergens .tag") || [])].forEach((btn) => btn.classList.remove("on"));
+  [...(document.querySelectorAll("#newPhoto button") || [])].forEach((btn) => btn.classList.remove("on"));
+}
+
+function fillDishForm(d) {
+  if (!d) {
+    clearDishForm();
+    return;
+  }
+  if ($("dishName")) $("dishName").value = d.name || "";
+  if ($("dishPrice")) $("dishPrice").value = d.price ?? "";
+  if ($("dishKcal")) $("dishKcal").value = d.kcal || 0;
+  if ($("dishStock")) $("dishStock").value = d.stock ?? 40;
+  if ($("dishCat")) $("dishCat").value = d.category || guessCat(d.name) || CATS[0];
+  if ($("dishPhoto")) $("dishPhoto").value = d.photo || "";
+  if ($("dishVars")) $("dishVars").value = dishVars(d).map((v) => v.name + ":" + (v.priceDelta || 0)).join(", ");
+  if ($("dishSold")) $("dishSold").checked = Boolean(d.soldOut);
+  const als = new Set(d.allergens || []);
+  [...(document.querySelectorAll("#dishAllergens .tag") || [])].forEach((btn) => {
+    btn.classList.toggle("on", als.has(btn.dataset.a));
+  });
+  [...(document.querySelectorAll("#newPhoto button") || [])].forEach((btn) => {
+    btn.classList.toggle("on", btn.dataset.newp === d.photo);
+  });
+}
+
 function renderMenu() {
   const dishes = menuOf(session);
+  const editing = menuEditIndex != null ? dishes[menuEditIndex] : null;
+  const commitLabel = editing ? "Kaydet" : "Ekle";
   $("menuPane").innerHTML = `<div class="card">
     <h2>Menü & Stok Yönetimi (86)</h2>
-    <p class="note">Burada yapılan kategori, fiyat, varyasyon ve 86 (Tükendi) değişiklikleri anında mobil müşteri uygulamasında güncellenir.</p>
+    <p class="note">Ürünü formda tamamlayıp sağdaki <b>Ekle</b> ile listeye alın. Düzenlemek için satırı işaretleyin veya kalem ikonuna basın. Yayınlamak için alttaki butonu kullanın.</p>
     <div id="dishList">${dishes.map((d, i) =>
-      `<div class="menu-card">
+      `<div class="menu-card compact ${menuEditIndex === i ? "picked" : ""}" data-row="${i}">
         <div class="dish">
+          <label class="toggle" style="margin:0;align-self:center">
+            <input type="checkbox" data-pick="${i}" ${menuEditIndex === i ? "checked" : ""} />
+          </label>
           <div class="dish-photo" style="background:${esc(d.photoBg || "#1a2433")}">${esc(d.photo || "🍽️")}</div>
           <div class="dish-copy">
             <b>${esc(d.name)}</b>
-            <div class="kcal">${esc(d.category || guessCat(d.name))} · ${d.kcal || 0} kcal · stok ${d.stock ?? 99} · ${(d.allergens || []).join(", ") || "alerjen yok"}</div>
-            <div class="tags">${(dishVars(d)).map((v) => `<span class="tag">${esc(v.name)}${v.priceDelta ? " +₺" + v.priceDelta : ""}</span>`).join("")}</div>
+            <div class="kcal">${esc(d.category || guessCat(d.name))} · ₺${Number(d.price || 0)}${d.kcal ? " · " + d.kcal + " kcal" : ""} · stok ${d.stock ?? 99}</div>
             ${d.soldOut || Number(d.stock ?? 99) <= 0 ? "<span class='sold-badge'>Tükendi (86)</span>" : ""}
           </div>
           <div class="qty-row">
-            <input class="price" data-i="${i}" type="number" value="${d.price}" />
-            <button class="tiny" data-i="${i}">Sil</button>
+            <button type="button" class="tiny edit" data-edit="${i}" title="Düzenle">✏️</button>
+            <button type="button" class="tiny" data-del="${i}">Sil</button>
           </div>
         </div>
-        <div class="emoji-pick">${PHOTOS.map((p) =>
-          `<button data-photo="${i}" data-p="${p}" class="${d.photo === p ? "on" : ""}">${p}</button>`
-        ).join("")}</div>
-        <div class="grid2">
-          <div><label>KATEGORİ</label>
-            <select data-cat="${i}">${CATS.map((c) => `<option ${(d.category || guessCat(d.name)) === c ? "selected" : ""}>${c}</option>`).join("")}</select></div>
-          <div><label>STOK ADEDİ</label><input data-stock="${i}" type="number" value="${d.stock ?? 99}" /></div>
-          <div><label>KALORİ (KCAL)</label><input data-kcal="${i}" type="number" value="${d.kcal || 0}" /></div>
-          <div><label>VARYASYON / MODIFIER (ad:fiyat)</label>
-            <input data-vars="${i}" value="${esc(dishVars(d).map((v) => v.name + ":" + (v.priceDelta || 0)).join(", "))}" /></div>
-        </div>
-        <div class="tags" style="margin-top:8px">
-          ${ALLERGENS.map((a) =>
-            `<button class="tag ${(d.allergens || []).includes(a) ? "on" : ""}" data-al="${i}" data-a="${esc(a)}">${esc(a)}</button>`
-          ).join("")}
-        </div>
-        <label class="toggle" style="margin-top:8px"><input type="checkbox" data-sold="${i}" ${d.soldOut ? "checked" : ""} /> 86 · Tükendi olarak işaretle</label>
       </div>`
-    ).join("")}</div>
-    <h3 style="margin-top:20px">Yeni Ürün Ekle</h3>
-    <div class="grid2" style="margin-top:8px">
-      <div><label>YEMEK ADI</label><input id="dishName" placeholder="Yeni ürün adı" /></div>
-      <div><label>FİYAT ₺</label><input id="dishPrice" type="number" placeholder="180" /></div>
-      <div><label>KALORİ</label><input id="dishKcal" type="number" placeholder="450" /></div>
-      <div><label>STOK</label><input id="dishStock" type="number" placeholder="40" /></div>
-      <div><label>KATEGORİ</label><select id="dishCat">${CATS.map((c) => `<option>${c}</option>`).join("")}</select></div>
-      <div><label>İKON / GÖRSEL</label><input id="dishPhoto" maxlength="4" placeholder="🍔" /></div>
+    ).join("") || "<p class='note'>Henüz ürün yok. Aşağıdaki formdan ekleyin.</p>"}</div>
+    <h3 style="margin-top:18px">${editing ? "Ürünü düzenle" : "Yeni ürün"}</h3>
+    <div class="menu-compose">
+      <div class="menu-compose-main">
+        <div class="menu-compose-row">
+          <div><label>YEMEK ADI</label><input id="dishName" placeholder="Yeni ürün adı" /></div>
+          <div><label>FİYAT ₺</label><input id="dishPrice" type="number" placeholder="180" /></div>
+          <button type="button" class="primary" id="commitDish">${commitLabel}</button>
+        </div>
+        <div class="grid2" style="margin-top:8px">
+          <div><label>KATEGORİ</label><select id="dishCat">${CATS.map((c) => `<option>${c}</option>`).join("")}</select></div>
+          <div><label>İKON / GÖRSEL</label><input id="dishPhoto" maxlength="4" placeholder="🍔" /></div>
+          <div><label>KALORİ</label><input id="dishKcal" type="number" placeholder="450" /></div>
+          <div><label>STOK</label><input id="dishStock" type="number" placeholder="40" value="40" /></div>
+          <div><label>VARYASYON / MODIFIER (ad:fiyat)</label><input id="dishVars" value="Standart:0" /></div>
+        </div>
+        <div class="emoji-pick" id="newPhoto">${PHOTOS.map((p) => `<button type="button" data-newp="${p}">${p}</button>`).join("")}</div>
+        <div class="tags" id="dishAllergens" style="margin-top:8px">
+          ${ALLERGENS.map((a) => `<button type="button" class="tag" data-a="${esc(a)}">${esc(a)}</button>`).join("")}
+        </div>
+        <label class="toggle" style="margin-top:8px"><input type="checkbox" id="dishSold" /> 86 · Tükendi olarak işaretle</label>
+        ${editing ? `<button type="button" class="ghost" id="cancelEdit" style="margin-top:10px">Vazgeç · yeni ürün</button>` : ""}
+      </div>
     </div>
-    <div class="emoji-pick" id="newPhoto">${PHOTOS.map((p) => `<button data-newp="${p}">${p}</button>`).join("")}</div>
-    <button class="primary" id="addDish">Menüye Ekle ve Mobil Uygulamaya Yayınla</button>
+    <button class="primary" id="addDish" style="margin-top:16px">Menüye Ekle ve Mobil Uygulamaya Yayınla</button>
     <div class="ok" id="menuMsg"></div>
   </div>`;
-  $("addDish").onclick = addDish;
+  fillDishForm(editing || null);
+  $("commitDish").onclick = () => commitDishToList();
+  $("addDish").onclick = publishKitchenMenu;
+  const cancelEdit = $("cancelEdit");
+  if (cancelEdit) cancelEdit.onclick = () => {
+    menuEditIndex = null;
+    renderMenu();
+  };
   [...$("newPhoto").querySelectorAll("button")].forEach((btn) => {
-    btn.onclick = () => { $("dishPhoto").value = btn.dataset.newp; };
-  });
-  [...$("dishList").querySelectorAll(".tiny")].forEach((btn) => {
-    btn.onclick = () => removeDish(Number(btn.dataset.i));
-  });
-  [...$("dishList").querySelectorAll("input.price")].forEach((input) => {
-    input.onchange = () => patchDish(Number(input.dataset.i), { price: Number(input.value) });
-  });
-  [...$("dishList").querySelectorAll("[data-kcal]")].forEach((input) => {
-    input.onchange = () => patchDish(Number(input.dataset.kcal), { kcal: Number(input.value) });
-  });
-  [...$("dishList").querySelectorAll("[data-stock]")].forEach((input) => {
-    input.onchange = () => {
-      const stock = Number(input.value);
-      patchDish(Number(input.dataset.stock), { stock, soldOut: stock <= 0 });
+    btn.onclick = () => {
+      $("dishPhoto").value = btn.dataset.newp;
+      [...$("newPhoto").querySelectorAll("button")].forEach((b) => b.classList.toggle("on", b === btn));
     };
   });
-  [...$("dishList").querySelectorAll("[data-cat]")].forEach((input) => {
-    input.onchange = () => patchDish(Number(input.dataset.cat), { category: input.value });
+  [...$("dishAllergens").querySelectorAll(".tag")].forEach((btn) => {
+    btn.onclick = () => btn.classList.toggle("on");
   });
-  [...$("dishList").querySelectorAll("[data-vars]")].forEach((input) => {
-    input.onchange = () => patchDish(Number(input.dataset.vars), { variations: parseVars(input.value) });
+  [...$("dishList").querySelectorAll("[data-del]")].forEach((btn) => {
+    btn.onclick = (ev) => {
+      ev.stopPropagation();
+      removeDish(Number(btn.dataset.del));
+    };
   });
-  [...$("dishList").querySelectorAll("[data-photo]")].forEach((btn) => {
-    btn.onclick = () => patchDish(Number(btn.dataset.photo), { photo: btn.dataset.p });
+  [...$("dishList").querySelectorAll("[data-edit]")].forEach((btn) => {
+    btn.onclick = (ev) => {
+      ev.stopPropagation();
+      startEditDish(Number(btn.dataset.edit));
+    };
   });
-  [...$("dishList").querySelectorAll("[data-al]")].forEach((btn) => {
-    btn.onclick = () => toggleAllergen(Number(btn.dataset.al), btn.dataset.a);
+  [...$("dishList").querySelectorAll("[data-pick]")].forEach((input) => {
+    input.onchange = (ev) => {
+      ev.stopPropagation();
+      const i = Number(input.dataset.pick);
+      if (input.checked) startEditDish(i);
+      else {
+        menuEditIndex = null;
+        renderMenu();
+      }
+    };
   });
-  [...$("dishList").querySelectorAll("[data-sold]")].forEach((input) => {
-    input.onchange = () => patchDish(Number(input.dataset.sold), { soldOut: input.checked });
+  [...$("dishList").querySelectorAll("[data-row]")].forEach((row) => {
+    row.onclick = (ev) => {
+      if (ev.target.closest("button, input, label")) return;
+      startEditDish(Number(row.dataset.row));
+    };
   });
 }
 
@@ -1962,57 +2095,83 @@ function parseVars(text) {
   }).filter(Boolean);
 }
 
-function patchDish(index, patch) {
-  const dishes = menuOf(session).map((row, i) => i === index ? { ...row, ...patch } : row);
+function writeSessionMenu(dishes) {
   runtime.menus = runtime.menus || {};
   runtime.menus[session.id] = dishes;
-  publishMenu();
-  renderMenu();
 }
 
-function toggleAllergen(index, name) {
-  const dishes = menuOf(session);
-  const row = dishes[index];
-  const set = new Set(row.allergens || []);
-  if (set.has(name)) set.delete(name);
-  else set.add(name);
-  patchDish(index, { allergens: [...set] });
+function startEditDish(index) {
+  menuEditIndex = index;
+  renderMenu();
+  const form = $("dishName");
+  if (form) form.focus();
 }
 
-function addDish() {
-  const name = $("dishName").value.trim();
-  const price = Number($("dishPrice").value);
-  if (!name || !price) return;
-  const current = menuOf(session);
-  const newItem = {
-    id: "web-" + Date.now(),
-    name,
-    price,
-    photo: $("dishPhoto").value.trim() || "🍽️",
-    photoBg: "#1a2433",
-    kcal: Number($("dishKcal").value || 0),
-    stock: Number($("dishStock")?.value || 40),
-    category: $("dishCat")?.value || "Ana yemek",
-    allergens: [],
-    variations: [{ id: "std", name: "Standart", priceDelta: 0 }],
-    soldOut: false
-  };
-  runtime.menus = runtime.menus || {};
-  runtime.menus[session.id] = [...current, newItem];
-  const extra = extrasFor(session.id);
-  extra.push(newItem);
-  runtime.menuExtras[session.id] = extra;
-  publishMenu();
-  renderMenu();
+async function commitDishToList() {
+  const item = dishFromForm();
   const msg = $("menuMsg");
-  if (msg) msg.textContent = "Yeni ürün menüye eklendi ve mobil uygulamaya yayınlandı.";
+  if (!item) {
+    if (msg) msg.textContent = "Yemek adı ve fiyat girin.";
+    return false;
+  }
+  const current = menuOf(session);
+  if (menuEditIndex != null && current[menuEditIndex]) {
+    current[menuEditIndex] = { ...current[menuEditIndex], ...item };
+    writeSessionMenu(current);
+  } else {
+    writeSessionMenu([...current, item]);
+    const extra = extrasFor(session.id);
+    extra.push(item);
+    runtime.menuExtras[session.id] = extra;
+  }
+  menuEditIndex = null;
+  await persist();
+  renderMenu();
+  if (msg) msg.textContent = "Listeye alındı. Mobil için aşağıdan yayınlayın.";
+  return true;
 }
 
-function removeDish(index) {
+async function publishKitchenMenu() {
+  const name = ($("dishName")?.value || "").trim();
+  const price = Number($("dishPrice")?.value);
+  if (name && price) await commitDishToList();
+  await publishMenu();
+  liveMenuFlash = "Menü mobil uygulamaya yayınlandı.";
+  menuEditIndex = null;
+  showTab("liveMenu");
+}
+
+function renderLiveMenu() {
+  const pane = $("liveMenuPane");
+  if (!pane || !session) return;
+  const dishes = menuOf(session);
+  const flash = liveMenuFlash;
+  pane.innerHTML = `<div class="card">
+    <h2>Canlı menü</h2>
+    <p class="note">Mobil uygulamada yayınlanan menü. Fiyat, fotoğraf ve tükendi hali telefonla aynıdır. Düzenlemek için <b>Menü &amp; Stok (86)</b> sekmesini kullanın.</p>
+    ${flash ? `<div class="ok">${esc(flash)}</div>` : ""}
+    ${dishes.map((d) =>
+      `<div class="menu-card">
+        <div class="dish ${d.soldOut || Number(d.stock ?? 99) <= 0 ? "sold" : ""}">
+          <div class="dish-photo" style="background:${esc(d.photoBg || "#1a2433")}">${esc(d.photo || "🍽️")}</div>
+          <div class="dish-copy">
+            <b>${esc(d.name)}</b>
+            <div class="kcal">${esc(d.category || guessCat(d.name))} · ₺${Number(d.price || 0)}${d.kcal ? " · " + d.kcal + " kcal" : ""}</div>
+            ${d.soldOut || Number(d.stock ?? 99) <= 0 ? "<span class='sold-badge'>Tükendi (86)</span>" : ""}
+          </div>
+          <div style="color:var(--neon);font-weight:800;white-space:nowrap">₺${Number(d.price || 0)}</div>
+        </div>
+      </div>`
+    ).join("") || "<p class='note'>Henüz yayınlanmış ürün yok. Menü &amp; Stok (86) üzerinden ekleyin.</p>"}
+  </div>`;
+}
+
+async function removeDish(index) {
   const dishes = menuOf(session).filter((_, i) => i !== index);
-  runtime.menus = runtime.menus || {};
-  runtime.menus[session.id] = dishes;
-  publishMenu();
+  writeSessionMenu(dishes);
+  if (menuEditIndex === index) menuEditIndex = null;
+  else if (menuEditIndex != null && menuEditIndex > index) menuEditIndex -= 1;
+  await publishMenu();
   renderMenu();
 }
 
@@ -2029,12 +2188,13 @@ function renderCampaigns() {
   $("campaignsPane").innerHTML = `<div class="card">
     <h2>Restoran Kampanyaları · ${esc(session.branchTitle)}</h2>
     <p class="note">Yalnızca kendi işletmenize ait kampanyaları görür ve yönetirsiniz. Eklediğiniz kampanyalar mobil uygulamada yayınlanır.</p>
+    <p class="note">Platformun kendi indirimi yok. Kampanya eklerseniz maliyet işletmenize aittir; mobil uygulamada yalnızca sizin yayınladığınız kodlar görünür.</p>
     ${myCampaigns.map((c) =>
       `<div class="row" style="align-items:center">
         <div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
             <b>${esc(c.title)}</b>
-            <span class="tag on" style="cursor:default;font-family:ui-monospace,Menlo,monospace">${esc(c.code || "KONUMUM20")} · %${Number(c.discountPercent || 20)}</span>
+            <span class="tag on" style="cursor:default;font-family:ui-monospace,Menlo,monospace">${esc(c.code || "—")} · %${Number(c.discountPercent || 0)}</span>
           </div>
           <div class="note">${esc(c.detail)}</div>
         </div>
@@ -2046,8 +2206,8 @@ function renderCampaigns() {
     ).join("") || "<p class='note'>İşletmenize ait henüz bir kampanya yok.</p>"}
     <div class="grid2" style="margin-top:14px">
       <div><label>KAMPANYA BAŞLIĞI *</label><input id="campTitle" placeholder="Örn: Araçta Teslim %20 İndirim" /></div>
-      <div><label>KUPON KODU (MOBİL ÖDEMEDE GEÇERLİ)</label><input id="campCode" placeholder="Örn: ATAKUM20 (Varsayılan: KONUMUM20)" style="text-transform:uppercase;font-family:ui-monospace,Menlo,monospace" /></div>
-      <div><label>İNDİRİM ORANI (%)</label><input id="campPct" type="number" min="5" max="75" value="20" placeholder="20" /></div>
+      <div><label>KUPON KODU (MOBİL ÖDEMEDE GEÇERLİ) *</label><input id="campCode" placeholder="Örn: GLR20" style="text-transform:uppercase;font-family:ui-monospace,Menlo,monospace" /></div>
+      <div><label>İNDİRİM ORANI (%)</label><input id="campPct" type="number" min="1" max="75" value="10" placeholder="10" /></div>
       <div><label>KAMPANYA DETAYI</label><input id="campDetail" placeholder="Örn: Tüm menülerde araç camından teslimde geçerli" /></div>
     </div>
     <button class="primary" id="addCamp">Kampanya Ekle ve Yayınla</button>
@@ -2057,10 +2217,10 @@ function renderCampaigns() {
   if (add) add.onclick = async () => {
     const title = $("campTitle").value.trim();
     const rawCode = String($("campCode")?.value || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
-    const code = rawCode || "KONUMUM20";
-    const discountPercent = Math.max(5, Math.min(75, Number($("campPct")?.value || 20)));
+    const code = rawCode;
+    const discountPercent = Math.max(1, Math.min(75, Number($("campPct")?.value || 0)));
     const detail = $("campDetail").value.trim() || `${code} koduyla %${discountPercent} indirim`;
-    if (!title) return;
+    if (!title || !code) return;
     const camp = {
       id: "c-" + Date.now(),
       restaurantId: session.id,
@@ -2623,8 +2783,9 @@ async function persist(replaceOrders = false) {
       }
     }
   });
+  const menusPayload = menusForPersist();
   const rows = [
-    { key: "menus", payload: runtime.menus || {}, updated_at: nowIso },
+    ...(Object.keys(menusPayload).length ? [{ key: "menus", payload: menusPayload, updated_at: nowIso }] : []),
     { key: "menuExtras", payload: runtime.menuExtras || {}, updated_at: nowIso },
     { key: "profiles", payload: runtime.profiles || {}, updated_at: nowIso },
     { key: "campaigns", payload: runtime.campaigns || [], updated_at: nowIso },
@@ -2666,7 +2827,7 @@ async function persist(replaceOrders = false) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           menuExtras: runtime.menuExtras,
-          menus: runtime.menus || {},
+          menus: menusPayload,
           profiles: runtime.profiles,
           campaigns: runtime.campaigns,
           orders: runtime.orders,
