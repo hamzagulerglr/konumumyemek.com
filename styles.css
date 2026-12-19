@@ -587,11 +587,28 @@ canvas {
   color: var(--neon);
 }
 .menu-card.compact .dish {
-  grid-template-columns: 22px 56px minmax(0, 1fr) auto;
+  grid-template-columns: 28px 22px 56px minmax(0, 1fr) auto;
   border-bottom: 0;
   padding: 0;
   align-items: center;
 }
+.drag-handle {
+  width: 28px;
+  height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255,255,255,.06);
+  color: rgba(255,255,255,.55);
+  font-size: 16px;
+  letter-spacing: -2px;
+  line-height: 1;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.drag-handle:active { cursor: grabbing; color: var(--neon); }
+.menu-card.dragging { opacity: .45; }
+.menu-card.drag-over { border-color: var(--neon); }
 .menu-card.compact .dish-photo {
   width: 56px;
   height: 56px;

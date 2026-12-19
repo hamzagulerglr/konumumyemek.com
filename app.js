@@ -1993,10 +1993,11 @@ function renderMenu() {
   const commitLabel = editing ? "Kaydet" : "Ekle";
   $("menuPane").innerHTML = `<div class="card">
     <h2>Menü & Stok Yönetimi (86)</h2>
-    <p class="note">Ürünü formda tamamlayıp sağdaki <b>Ekle</b> ile listeye alın. Düzenlemek için satırı işaretleyin veya kalem ikonuna basın. Yayınlamak için alttaki butonu kullanın.</p>
+    <p class="note">Soldaki <b>⠿</b> tutamacından sürükleyerek öne çıkarmak istediğiniz ürünü yukarı alın. Sıra telefonda da aynıdır. Sağdaki <b>Ekle</b> ürünü listenin en üstüne koyar.</p>
     <div id="dishList">${dishes.map((d, i) =>
       `<div class="menu-card compact ${menuEditIndex === i ? "picked" : ""}" data-row="${i}">
         <div class="dish">
+          <button type="button" class="drag-handle" data-drag="${i}" title="Sıra değiştir" aria-label="Sürükle">⠿</button>
           <label class="toggle" style="margin:0;align-self:center">
             <input type="checkbox" data-pick="${i}" ${menuEditIndex === i ? "checked" : ""} />
           </label>
@@ -2085,6 +2086,7 @@ function renderMenu() {
       startEditDish(Number(row.dataset.row));
     };
   });
+  bindDishDrag();
 }
 
 function parseVars(text) {
@@ -2107,6 +2109,52 @@ function startEditDish(index) {
   if (form) form.focus();
 }
 
+function reorderDishes(from, to) {
+  const dishes = menuOf(session).slice();
+  if (from === to || from < 0 || to < 0 || from >= dishes.length || to >= dishes.length) return;
+  const [item] = dishes.splice(from, 1);
+  dishes.splice(to, 0, item);
+  if (menuEditIndex === from) menuEditIndex = to;
+  else if (menuEditIndex != null) {
+    if (from < menuEditIndex && to >= menuEditIndex) menuEditIndex -= 1;
+    else if (from > menuEditIndex && to <= menuEditIndex) menuEditIndex += 1;
+  }
+  writeSessionMenu(dishes);
+  persist();
+  renderMenu();
+}
+
+function bindDishDrag() {
+  const list = $("dishList");
+  if (!list) return;
+  let from = -1;
+  list.querySelectorAll(".drag-handle").forEach((handle) => {
+    handle.onpointerdown = (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      from = Number(handle.dataset.drag);
+      const row = handle.closest("[data-row]");
+      if (row) row.classList.add("dragging");
+      handle.setPointerCapture(ev.pointerId);
+      handle.onpointermove = (move) => {
+        const el = document.elementFromPoint(move.clientX, move.clientY);
+        const over = el && el.closest("#dishList [data-row]");
+        list.querySelectorAll("[data-row]").forEach((r) => r.classList.toggle("drag-over", r === over && Number(over.dataset.row) !== from));
+      };
+      handle.onpointerup = (up) => {
+        up.preventDefault();
+        up.stopPropagation();
+        handle.onpointermove = null;
+        handle.onpointerup = null;
+        list.querySelectorAll("[data-row]").forEach((r) => r.classList.remove("dragging", "drag-over"));
+        const el = document.elementFromPoint(up.clientX, up.clientY);
+        const over = el && el.closest("#dishList [data-row]");
+        if (over) reorderDishes(from, Number(over.dataset.row));
+      };
+    };
+  });
+}
+
 async function commitDishToList() {
   const item = dishFromForm();
   const msg = $("menuMsg");
@@ -2119,9 +2167,9 @@ async function commitDishToList() {
     current[menuEditIndex] = { ...current[menuEditIndex], ...item };
     writeSessionMenu(current);
   } else {
-    writeSessionMenu([...current, item]);
+    writeSessionMenu([item, ...current]);
     const extra = extrasFor(session.id);
-    extra.push(item);
+    extra.unshift(item);
     runtime.menuExtras[session.id] = extra;
   }
   menuEditIndex = null;
