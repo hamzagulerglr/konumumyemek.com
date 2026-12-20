@@ -2045,9 +2045,9 @@ function ensureKdsTitleLegend() {
     if (el !== legend) el.remove();
   });
   legend.innerHTML =
-    '<span class="g">● Yeni sipariş</span>' +
-    '<span class="y">● Orta mesafe</span>' +
-    '<span class="r">● Kapı önü</span>';
+    '<span class="g">● Yeni Sipariş (≥1000 m)</span>' +
+    '<span class="y">● Orta Mesafe (500–1000 m)</span>' +
+    '<span class="r">● Kapı Önü (&lt;500 m · 0 m Sesli Alarm + Camdan Teslim)</span>';
 }
 
 function renderKds() {

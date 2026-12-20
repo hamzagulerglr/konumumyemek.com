@@ -639,7 +639,6 @@ canvas {
 }
 .legend {
   margin: 0;
-  white-space: nowrap;
   flex-shrink: 0;
 }
 .legend span { margin-right: 14px; font-size: 12px; font-weight: 700; white-space: nowrap; }
@@ -871,8 +870,7 @@ canvas {
   display: flex;
   align-items: center;
   gap: 14px;
-  flex-wrap: nowrap;
-  white-space: nowrap;
+  flex-wrap: wrap;
   min-width: 0;
   flex: 1 1 auto;
 }
@@ -883,7 +881,15 @@ canvas {
   white-space: nowrap;
   flex-shrink: 0;
 }
-.kds-head .legend { margin: 0; }
+.kds-head .legend {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 14px;
+  row-gap: 2px;
+}
+.kds-head .legend span { margin-right: 0; }
 #kdsSummary { margin-bottom: 8px; }
 .kds-head .ghost { width: auto; margin: 0; padding: 0 12px; height: 38px; font-size: 13px; }
 .kds-head .ghost.on { background: var(--danger); color: #0B0F19; border-color: var(--danger); }
