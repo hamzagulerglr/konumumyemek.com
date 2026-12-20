@@ -155,30 +155,39 @@ h1 {
   border-color: rgba(255,66,114,.85);
   color: var(--danger);
 }
+.kds-desk-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
 .kds-icon-row {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   margin-left: 4px;
 }
-.tabs button.kds-icon-btn,
+.mute-btn.kds-icon-btn,
 .kds-icon-btn {
-  width: 40px;
-  min-width: 40px;
-  height: 40px;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
   padding: 0;
   border-radius: 12px;
-  font-size: 20px;
+  font-size: 22px;
   line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: rgba(58,241,215,.16);
+  background: #3AF1D7;
+  border-color: #3AF1D7;
+  color: #0B0F19;
 }
-.tabs button.kds-icon-btn.muted,
+.mute-btn.kds-icon-btn.muted,
 .kds-icon-btn.muted {
-  background: rgba(255,66,114,.2);
-  border-color: rgba(255,66,114,.85);
+  background: #FF4272;
+  border-color: #FF4272;
+  color: #0B0F19;
 }
 .tabs button.logout {
   border-color: rgba(255,66,114,.95);

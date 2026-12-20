@@ -67,10 +67,7 @@ function unlockAudio() {
 }
 
 ["pointerdown", "keydown", "touchstart", "click"].forEach((ev) => {
-  document.addEventListener(ev, () => {
-    unlockAudio();
-    if (session) applyKeepAwake();
-  }, { capture: true });
+  document.addEventListener(ev, unlockAudio, { capture: true });
 });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") applyKeepAwake();
@@ -124,11 +121,42 @@ function paintKeepAwake() {
   if (!btn) return;
   const on = keepAwake;
   btn.textContent = on ? "🖥️" : "💤";
-  btn.setAttribute("aria-label", on ? "Ekran uyanık" : "Ekran uyuyabilir");
-  btn.title = on
-    ? "Ekran uyanık · tıkla kapat"
-    : "Ekran kapalı · tıkla uyanık tut";
+  btn.setAttribute("aria-label", on ? "Ekran uyanık" : "Ekran kapalı");
+  btn.title = on ? "Ekran uyanık · tıkla kapat" : "Ekran kapalı · tıkla aç";
   btn.classList.toggle("muted", !on);
+}
+
+function bindKdsDeskIcons() {
+  const muteBtn = $("muteBtn");
+  if (muteBtn && muteBtn.dataset.bound !== "1") {
+    muteBtn.dataset.bound = "1";
+    muteBtn.onclick = (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      soundMuted = !soundMuted;
+      localStorage.setItem("konumum.web.muted", soundMuted ? "1" : "0");
+      paintMute();
+    };
+  }
+  const keepBtn = $("keepAwakeBtn");
+  if (keepBtn && keepBtn.dataset.bound !== "1") {
+    keepBtn.dataset.bound = "1";
+    keepBtn.onclick = (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      keepAwake = !keepAwake;
+      localStorage.setItem("konumum.web.keepAwake", keepAwake ? "1" : "0");
+      paintKeepAwake();
+      if (session) {
+        runtime.profiles = runtime.profiles || {};
+        runtime.profiles[session.id] = Object.assign({}, profileOf(session.id), { kdsKeepAwake: keepAwake });
+        persist().catch(() => {});
+      }
+      applyKeepAwake();
+    };
+  }
+  paintMute();
+  paintKeepAwake();
 }
 
 async function setKeepAwake(on) {
@@ -1004,12 +1032,7 @@ async function boot() {
       localStorage.removeItem("konumum.web.session");
     }
   }
-  const muteBtn = $("muteBtn");
-  if (muteBtn) muteBtn.onclick = () => {
-    soundMuted = !soundMuted;
-    localStorage.setItem("konumum.web.muted", soundMuted ? "1" : "0");
-    paintMute();
-  };
+  bindKdsDeskIcons();
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.getRegistrations().then((regs) => {
       regs.forEach((reg) => reg.unregister());
@@ -1785,25 +1808,12 @@ function renderTabs() {
     const on = id === tab;
     return `<button type="button" data-tab="${id}" class="${on ? "on" : ""}">${ico}${title}</button>`;
   }).join("") + `
-    <span class="kds-icon-row" role="group" aria-label="Ses ve ekran">
-      <button class="mute-btn kds-icon-btn" id="muteBtn" type="button" title="Ses">${soundMuted ? "🔇" : "🔊"}</button>
-      <button class="mute-btn kds-icon-btn ${keepAwake ? "" : "muted"}" id="keepAwakeBtn" type="button" title="Ekran">${keepAwake ? "🖥️" : "💤"}</button>
-    </span>
     <button class="logout on" id="logout" type="button" style="color:#FF4272;border-color:rgba(255,66,114,.95);background:rgba(255,66,114,.14);font-weight:800">Çıkış</button>
   `;
   [...$("tabs").querySelectorAll("button[data-tab]")].forEach((btn) => {
     btn.onclick = () => showTab(btn.dataset.tab);
   });
-  paintMute();
-  paintKeepAwake();
-  const muteBtn = $("muteBtn");
-  if (muteBtn) muteBtn.onclick = () => {
-    soundMuted = !soundMuted;
-    localStorage.setItem("konumum.web.muted", soundMuted ? "1" : "0");
-    paintMute();
-  };
-  const keepBtn = $("keepAwakeBtn");
-  if (keepBtn) keepBtn.onclick = () => setKeepAwake(!keepAwake);
+  bindKdsDeskIcons();
   const logoutBtn = $("logout");
   if (logoutBtn) logoutBtn.onclick = doLogout;
   applyKeepAwake();
