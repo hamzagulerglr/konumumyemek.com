@@ -2093,28 +2093,6 @@ function bindOps() {
     pick.classList.add("hidden");
     pick.innerHTML = "";
   }
-  const openBtn = $("openToggle");
-  if (openBtn) {
-    const st = storeOpenState(session.id);
-    if (st.open) {
-      openBtn.textContent = st.withinHours ? `🟢 Mağaza Açık (${st.hours})` : `🟡 Açık · Mesai Dışı (${st.hours})`;
-      openBtn.style.borderColor = st.withinHours ? "rgba(56,242,122,.85)" : "rgba(255,209,41,.85)";
-      openBtn.style.color = st.withinHours ? "#38F27A" : "#FFD129";
-      openBtn.style.background = st.withinHours ? "rgba(56,242,122,.12)" : "rgba(255,209,41,.12)";
-    } else {
-      openBtn.textContent = `🔴 Mağaza Kapalı (${st.hours})`;
-      openBtn.style.borderColor = "rgba(255,66,114,.95)";
-      openBtn.style.color = "#FF4272";
-      openBtn.style.background = "rgba(255,66,114,.14)";
-    }
-    openBtn.classList.remove("on");
-    openBtn.onclick = async () => {
-      runtime.profiles[session.id] = Object.assign({}, profileOf(session.id), { open: !st.open, paused: false });
-      await persist();
-      bindOps();
-      updateHeaderWho();
-    };
-  }
   const busyBtn = $("busyToggle");
   if (busyBtn) {
     const busy = p.busy || "mid";
