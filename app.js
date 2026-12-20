@@ -145,6 +145,28 @@ function filterActiveBoardOrders(orders) {
     .map(sanitizeOrderIdentity);
 }
 
+const rejectReasonById = {};
+function kdsUserEditing() {
+  const el = document.activeElement;
+  if (!el || !el.closest) return false;
+  return Boolean(el.closest("select, input, textarea, [data-rejsel]"));
+}
+function captureRejectReasons(root) {
+  if (!root) return;
+  root.querySelectorAll("[data-rejsel]").forEach((sel) => {
+    const id = sel.getAttribute("data-rejsel");
+    if (id && sel.value) rejectReasonById[id] = sel.value;
+  });
+}
+function applyRejectReasons(root) {
+  if (!root) return;
+  root.querySelectorAll("[data-rejsel]").forEach((sel) => {
+    const id = sel.getAttribute("data-rejsel");
+    const saved = id && rejectReasonById[id];
+    if (saved) sel.value = saved;
+  });
+}
+
 const PHOTOS = ["🍔", "🍟", "🥤", "🍗", "🌯", "🍕", "🥯", "🥩", "🥗", "🍵", "🫖", "🥛", "🧃", "🧅", "🍽️"];
 const ALLERGENS = ["Gluten", "Süt", "Yumurta", "Susam", "Soya", "Fındık", "Ceviz", "Hardal"];
 const STATUS_STEPS = ["iletildi", "kabul", "hazir", "teslim"];
@@ -1321,6 +1343,7 @@ function applyCloudEvent(event) {
   if (event.type === "campaigns" && event.campaigns) runtime.campaigns = event.campaigns;
   if (!session) return;
   updateHeaderWho();
+  if (kdsUserEditing()) return;
   if (tab === "home") {
     bindOps();
     renderKds();
@@ -1478,6 +1501,7 @@ async function syncState() {
     ticketPing(order);
   });
   if (!session) return;
+  if (kdsUserEditing()) return;
   if (tab === "home") {
     renderKds();
     renderLiveList();
@@ -1568,9 +1592,10 @@ function orderActions(order) {
     return `<div class="act" style="flex-wrap:wrap">
       <button type="button" class="go" data-st="kabul" data-oid="${esc(order.id)}">Mutfağa Al</button>
       <select data-rejsel="${esc(order.id)}" style="background:#0d1322;color:#FF4272;border:1px solid rgba(255,66,114,.55);border-radius:8px;padding:4px 6px;font-size:11px;font-weight:700">
-        <option value="Yoğunluk nedeniyle reddedildi">Red: Yoğunluk</option>
-        <option value="Ürün / malzeme tükendi (86)">Red: Ürün Tükendi</option>
-        <option value="Şube kapanış saatinde">Red: Kapanış Saati</option>
+        ${[["Yoğunluk nedeniyle reddedildi", "Red: Yoğunluk"], ["Ürün / malzeme tükendi (86)", "Red: Ürün Tükendi"], ["Şube kapanış saatinde", "Red: Kapanış Saati"]].map(([val, label]) => {
+          const on = (rejectReasonById[order.id] || "Yoğunluk nedeniyle reddedildi") === val;
+          return `<option value="${esc(val)}"${on ? " selected" : ""}>${esc(label)}</option>`;
+        }).join("")}
       </select>
       <button type="button" class="stop" data-st="iptal" data-oid="${esc(order.id)}">Reddet</button>
     </div>`;
@@ -1644,14 +1669,22 @@ async function setOrderStatus(id, status, prep, cancelReason) {
 }
 
 function bindOrderActions(root) {
+  [...root.querySelectorAll("[data-rejsel]")].forEach((sel) => {
+    sel.onchange = () => {
+      const id = sel.getAttribute("data-rejsel");
+      if (id) rejectReasonById[id] = sel.value;
+    };
+  });
   [...root.querySelectorAll("[data-st]")].forEach((btn) => {
     btn.onclick = () => {
       const oid = btn.dataset.oid;
       const st = btn.dataset.st;
       let reason = "";
       if (st === "iptal") {
-        const sel = root.querySelector(`[data-rejsel="${oid}"]`);
-        reason = sel ? sel.value : "Yoğunluk nedeniyle reddedildi";
+        const sel = [...root.querySelectorAll("[data-rejsel]")].find(
+          (el) => el.getAttribute("data-rejsel") === oid
+        );
+        reason = (sel && sel.value) || rejectReasonById[oid] || "Yoğunluk nedeniyle reddedildi";
       }
       btn.disabled = true;
       setOrderStatus(oid, st, btn.dataset.prep, reason);
@@ -1697,6 +1730,8 @@ function ticketCard(order, isNew) {
 function renderKds() {
   const board = $("kdsBoard");
   if (!board) return;
+  if (kdsUserEditing()) return;
+  captureRejectReasons(board);
   const rows = (runtime.orders || []).filter((o) => o.restaurantId === session.id);
   const newCount = rows.filter((o) => o.status === "iletildi").length;
   const prepCount = rows.filter((o) => o.status === "kabul").length;
@@ -1723,6 +1758,7 @@ function renderKds() {
     col("thru", "Hazır", (o) => o.status === "hazir") +
     col("done", "Teslim Edildi", (o) => o.status === "teslim");
   bindOrderActions(board);
+  applyRejectReasons(board);
 }
 
 function bindOps() {
@@ -1897,6 +1933,8 @@ function draw() {
 }
 
 function renderOrders() {
+  if (kdsUserEditing()) return;
+  captureRejectReasons($("ordersPane"));
   const allRows = (runtime.orders || []).filter((o) => o.restaurantId === session.id);
   const rows = allRows.filter((o) => {
     if (orderFilter === "active") return !["teslim", "iptal"].includes(o.status);
@@ -1955,6 +1993,7 @@ function renderOrders() {
   const ordClearAll = $("ordClearAll");
   if (ordClearAll) ordClearAll.onclick = () => clearOrders("all");
   bindOrderActions($("ordersPane"));
+  applyRejectReasons($("ordersPane"));
 }
 
 function dishFromForm() {
