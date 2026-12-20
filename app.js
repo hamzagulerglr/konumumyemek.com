@@ -1796,10 +1796,9 @@ function renderTabs() {
     canManage() && !isSuperAdmin() ? ["campaigns", "Kampanyalar"] : null,
     canManage() || canCash() ? ["reports", "Rapor & Hakediş"] : null,
     ["profile", "Restoran Profili"],
-    ["legal", "Hukuk & KVKK"],
-    isSuperAdmin() ? ["hq", "👑 Genel Merkez (Patron)"] : null
+    ["legal", "Hukuk & KVKK"]
   ].filter(Boolean);
-  if (!items.some(([id]) => id === tab)) {
+  if (!items.some(([id]) => id === tab) && !(tab === "hq" && isSuperAdmin())) {
     tab = canKitchen() ? "home" : "orders";
   }
 
@@ -1814,6 +1813,20 @@ function renderTabs() {
     btn.onclick = () => showTab(btn.dataset.tab);
   });
   bindKdsDeskIcons();
+  const hqBtn = $("hqBtn");
+  if (hqBtn) {
+    const showHq = isSuperAdmin();
+    hqBtn.classList.toggle("hidden", !showHq);
+    hqBtn.classList.toggle("on", showHq && tab === "hq");
+    if (hqBtn.dataset.bound !== "1") {
+      hqBtn.dataset.bound = "1";
+      hqBtn.onclick = (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        showTab("hq");
+      };
+    }
+  }
   const logoutBtn = $("logout");
   if (logoutBtn) logoutBtn.onclick = doLogout;
   applyKeepAwake();

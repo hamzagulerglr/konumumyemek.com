@@ -161,6 +161,32 @@ h1 {
   gap: 8px;
   flex-shrink: 0;
 }
+.hq-desk-btn {
+  width: auto;
+  height: 40px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,.12);
+  background: transparent;
+  color: rgba(255,255,255,.7);
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.hq-desk-btn.on {
+  background: var(--neon);
+  color: var(--ink);
+  border-color: var(--neon);
+}
+body.desk .bar {
+  padding: 10px 22px 0;
+}
+body.desk .tabs {
+  padding: 8px 22px 0;
+}
+body.desk .wrap {
+  padding: 8px 22px 32px;
+}
 .kds-icon-row {
   display: inline-flex;
   align-items: center;
