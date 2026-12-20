@@ -1791,7 +1791,7 @@ function renderTabs() {
   const items = [
     canKitchen() ? ["home", "Mutfak & Canlı Takip (KDS)"] : null,
     ["orders", "Gelen Siparişler"],
-    canKitchen() ? ["menu", "Menü & Stok (86)"] : null,
+    canKitchen() ? ["menu", "Menü & Stok"] : null,
     canKitchen() ? ["liveMenu", "Canlı menü"] : null,
     canManage() && !isSuperAdmin() ? ["campaigns", "Kampanyalar"] : null,
     canManage() || canCash() ? ["reports", "Rapor & Hakediş"] : null,
@@ -2351,7 +2351,7 @@ function renderMenu() {
     rows: dishes.map((d, i) => ({ d, i })).filter(({ d }) => canonicalCat(d.category, d.name) === cat)
   })).filter((g) => g.rows.length);
   $("menuPane").innerHTML = `<div class="card">
-    <h2>Menü & Stok Yönetimi (86)</h2>
+    <h2>Menü & Stok Yönetimi</h2>
     <p class="note">Sıra sabit: <b>Ana yemek → Yan ürün → Tatlılar → İçecek</b>. İçecek ana yemeğin üstüne çıkmaz. <b>⠿</b> ile yalnızca kendi grubunun içinde yer değiştirirsiniz. Telefon menüsü de bu gruplarla gelir.</p>
     <div id="dishList">${grouped.map((g) =>
       `<h3 class="menu-cat-head">${esc(g.cat)}</h3>` +
@@ -2569,7 +2569,7 @@ function renderLiveMenu() {
   })).filter((g) => g.rows.length);
   pane.innerHTML = `<div class="card">
     <h2>Canlı menü</h2>
-    <p class="note">Mobil ile aynı gruplar: Ana yemek, Yan ürün, Tatlılar, İçecek. Fiyat ve ikon telefonda da böyledir. Sıra değiştirmek için <b>Menü &amp; Stok (86)</b>.</p>
+    <p class="note">Mobil ile aynı gruplar: Ana yemek, Yan ürün, Tatlılar, İçecek. Fiyat ve ikon telefonda da böyledir. Sıra değiştirmek için <b>Menü &amp; Stok</b>.</p>
     ${flash ? `<div class="ok">${esc(flash)}</div>` : ""}
     ${grouped.map((g) =>
       `<h3 class="menu-cat-head">${esc(g.cat)}</h3>` +
@@ -2586,7 +2586,7 @@ function renderLiveMenu() {
           </div>
         </div>`
       ).join("")
-    ).join("") || "<p class='note'>Henüz yayınlanmış ürün yok. Menü &amp; Stok (86) üzerinden ekleyin.</p>"}
+    ).join("") || "<p class='note'>Henüz yayınlanmış ürün yok. Menü &amp; Stok üzerinden ekleyin.</p>"}
   </div>`;
 }
 
@@ -3166,7 +3166,7 @@ function renderLegal() {
     <p>Mesafeli Sözleşmeler Yönetmeliği m.15/1-c uyarınca <i>"çabuk bozulabilen veya son kullanma tarihi geçebilecek malların teslimine ilişkin sözleşmelerde"</i> hazırlık başladıktan sonra cayma hakkı kullanılamaz. Müşteri yalnızca sipariş <b>"İletildi"</b> aşamasındayken uygulama üzerinden ücretsiz iptal yapabilir. Restoran siparişi KDS ekranında <b>"Mutfağa Al"</b> olarak onayladıktan sonra gıda üretimi başladığından müşteri kaynaklı iptal yapılamaz.</p>
 
     <h3>5. 5996 Sayılı Gıda Güvenliği Kanunu, Alerjen ve Kalori Bildirimi</h3>
-    <p>Üye İşyeri, Türk Gıda Kodeksi Etiketleme ve Tüketicileri Bilgilendirme Yönetmeliği uyarınca menüsündeki ürünlerin alerjen bilgilerini (Glüten, Süt/Laktoz, Yumurta, Fıstık, Susam, Soya, Deniz Ürünü vb.) ve kalori değerlerini "Menü &amp; Stok (86)" sekmesinde doğru şekilde işaretlemekle ve tükenen ürünleri ("86 · Tükendi") anlık olarak kapatmakla yükümlüdür.</p>
+    <p>Üye İşyeri, Türk Gıda Kodeksi Etiketleme ve Tüketicileri Bilgilendirme Yönetmeliği uyarınca menüsündeki ürünlerin alerjen bilgilerini (Glüten, Süt/Laktoz, Yumurta, Fıstık, Susam, Soya, Deniz Ürünü vb.) ve kalori değerlerini "Menü &amp; Stok" sekmesinde doğru şekilde işaretlemekle ve tükenen ürünleri ("86 · Tükendi") anlık olarak kapatmakla yükümlüdür.</p>
 
     <h3>6. KVKK m.7 &amp; m.11 Kapsamında Mağaza Kapatma ve Veri İmha Prosedürü</h3>
     <p>Üye İşyeri dilediği zaman <b>Restoran Profili &gt; Mağazamı ve İşletme Hesabımı Kalıcı Olarak Sil</b> adımı üzerinden üyeliğini tek tıkla sonlandırabilir. Silme işlemi onaylandığında mağaza profili, menü, kampanya ve canlı takip kayıtları aktif bulut veritabanından derhal silinir ve mobil müşteri uygulamasından kaldırılır.</p>
