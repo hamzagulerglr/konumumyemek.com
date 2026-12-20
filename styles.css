@@ -121,9 +121,26 @@ h1 {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
+  flex-wrap: nowrap;
+  gap: 10px;
   padding: 18px 22px 0;
+}
+.bar-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: nowrap;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.bar-brand h1 {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bar #who {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .tabs {
   display: flex;
@@ -160,6 +177,7 @@ h1 {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+  margin-left: auto;
 }
 .hq-desk-btn {
   width: auto;
@@ -179,13 +197,13 @@ h1 {
   border-color: var(--neon);
 }
 body.desk .bar {
-  padding: 10px 22px 0;
-}
-body.desk .tabs {
   padding: 8px 22px 0;
 }
+body.desk .tabs {
+  padding: 6px 22px 0;
+}
 body.desk .wrap {
-  padding: 8px 22px 32px;
+  padding: 6px 22px 32px;
 }
 .kds-icon-row {
   display: inline-flex;
