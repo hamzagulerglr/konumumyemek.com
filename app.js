@@ -39,6 +39,10 @@ function haversineMeters(lat1, lon1, lat2, lon2) {
 const $ = (id) => document.getElementById(id);
 let soundMuted = localStorage.getItem("konumum.web.muted") === "1";
 let audioCtx = null;
+let screenWakeSentinel = null;
+let wakeFallbackVideo = null;
+let wakeFallbackTimer = null;
+let keepAwake = localStorage.getItem("konumum.web.keepAwake") !== "0";
 
 function getAudioCtx() {
   if (!REAL_AUDIO) return null;
@@ -63,8 +67,16 @@ function unlockAudio() {
 }
 
 ["pointerdown", "keydown", "touchstart", "click"].forEach((ev) => {
-  document.addEventListener(ev, unlockAudio, { capture: true });
+  document.addEventListener(ev, () => {
+    unlockAudio();
+    if (session) applyKeepAwake();
+  }, { capture: true });
 });
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") applyKeepAwake();
+  else releaseWakeLock();
+});
+window.addEventListener("pageshow", () => applyKeepAwake());
 
 function playTones(freqs, wave = "triangle", ms = 180) {
   if (soundMuted || !REAL_AUDIO) return;
@@ -97,6 +109,119 @@ function paintMute() {
   btn.textContent = soundMuted ? "🔇 Sessiz" : "🔊 Ses açık";
   btn.classList.toggle("muted", soundMuted);
   if (!soundMuted) unlockAudio();
+}
+
+function desiredKeepAwake() {
+  const p = session ? profileOf(session.id) : null;
+  if (p && typeof p.kdsKeepAwake === "boolean") return p.kdsKeepAwake;
+  return keepAwake;
+}
+
+function paintKeepAwake() {
+  const btn = $("keepAwakeBtn");
+  if (!btn) return;
+  const on = desiredKeepAwake();
+  const lockOn = Boolean(screenWakeSentinel && !screenWakeSentinel.released);
+  btn.textContent = on ? (lockOn || wakeFallbackVideo ? "🖥 Ekran uyanık" : "🖥 Ekran uyanık") : "💤 Uyku açık";
+  btn.classList.toggle("muted", !on);
+  btn.title = on
+    ? "Bu restoran paneli açıkken ekran uykuya geçmez. Ses de duyulur. Tüm açık mutfak tarayıcılarına yayılır."
+    : "Ekran uykuya geçebilir; sipariş sesi kaçabilir.";
+}
+
+async function setKeepAwake(on) {
+  keepAwake = Boolean(on);
+  localStorage.setItem("konumum.web.keepAwake", keepAwake ? "1" : "0");
+  if (session) {
+    runtime.profiles = runtime.profiles || {};
+    runtime.profiles[session.id] = Object.assign({}, profileOf(session.id), { kdsKeepAwake: keepAwake });
+    persist().catch(() => {});
+  }
+  paintKeepAwake();
+  await applyKeepAwake();
+}
+
+async function applyKeepAwake() {
+  keepAwake = desiredKeepAwake();
+  localStorage.setItem("konumum.web.keepAwake", keepAwake ? "1" : "0");
+  paintKeepAwake();
+  if (!session || !keepAwake || document.visibilityState !== "visible") {
+    releaseWakeLock();
+    return;
+  }
+  await requestWakeLock();
+  paintKeepAwake();
+}
+
+async function requestWakeLock() {
+  if (navigator.wakeLock && typeof navigator.wakeLock.request === "function") {
+    try {
+      if (screenWakeSentinel && !screenWakeSentinel.released) return;
+      screenWakeSentinel = await navigator.wakeLock.request("screen");
+      screenWakeSentinel.addEventListener("release", () => {
+        screenWakeSentinel = null;
+        if (desiredKeepAwake() && document.visibilityState === "visible" && session) {
+          requestWakeLock();
+        }
+        paintKeepAwake();
+      });
+      stopWakeFallback();
+      return;
+    } catch { /* fallback below */ }
+  }
+  startWakeFallback();
+}
+
+function releaseWakeLock() {
+  try {
+    if (screenWakeSentinel) screenWakeSentinel.release();
+  } catch { /* ignore */ }
+  screenWakeSentinel = null;
+  stopWakeFallback();
+  paintKeepAwake();
+}
+
+function startWakeFallback() {
+  if (wakeFallbackVideo) return;
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = 2;
+    canvas.height = 2;
+    const ctx = canvas.getContext("2d");
+    if (!ctx || typeof canvas.captureStream !== "function") return;
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, 2, 2);
+    const video = document.createElement("video");
+    video.setAttribute("playsinline", "");
+    video.setAttribute("muted", "");
+    video.muted = true;
+    video.loop = true;
+    video.playsInline = true;
+    video.srcObject = canvas.captureStream(1);
+    video.style.cssText = "position:fixed;width:1px;height:1px;opacity:0.01;pointer-events:none;bottom:0;left:0;z-index:0";
+    document.body.appendChild(video);
+    video.play().catch(() => {});
+    wakeFallbackVideo = video;
+    wakeFallbackTimer = setInterval(() => {
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, 2, 2);
+    }, 12000);
+  } catch { /* ignore */ }
+}
+
+function stopWakeFallback() {
+  if (wakeFallbackTimer) {
+    clearInterval(wakeFallbackTimer);
+    wakeFallbackTimer = null;
+  }
+  if (wakeFallbackVideo) {
+    try {
+      wakeFallbackVideo.pause();
+      wakeFallbackVideo.srcObject = null;
+      wakeFallbackVideo.remove();
+    } catch { /* ignore */ }
+    wakeFallbackVideo = null;
+  }
 }
 
 let seed = null;
@@ -167,7 +292,15 @@ function applyRejectReasons(root) {
   });
 }
 
-const PHOTOS = ["🍔", "🍟", "🥤", "🍗", "🌯", "🍕", "🥯", "🥩", "🥗", "🍵", "🫖", "🥛", "🧃", "🧅", "🍽️"];
+const PHOTO_GROUPS = [
+  { label: "Ana yemek", items: ["🍔", "🌯", "🥙", "🍕", "🌭", "🥩", "🍗", "🍖", "🥪", "🍝", "🍜", "🍲", "🍛", "🥟", "🍤", "🍳", "🍣", "🧆", "🌮"] },
+  { label: "Pide / ekmek", items: ["🫓", "🍞", "🥖", "🥨", "🥯"] },
+  { label: "Yan ürün", items: ["🍟", "🧅", "🥗", "🫘", "🧀"] },
+  { label: "Tatlılar", items: ["🍰", "🧁", "🍮", "🍨", "🍦", "🍩", "🍪", "🍫", "🧇", "🥧", "🍯", "🥮"] },
+  { label: "İçecek", items: ["🥤", "🧃", "🥛", "🍵", "🫖", "☕", "🧋"] },
+  { label: "Genel", items: ["🍽️"] }
+];
+const PHOTOS = PHOTO_GROUPS.flatMap((g) => g.items);
 const ALLERGENS = ["Gluten", "Süt", "Yumurta", "Susam", "Soya", "Fındık", "Ceviz", "Hardal"];
 const STATUS_STEPS = ["iletildi", "kabul", "hazir", "teslim"];
 function normalizeKitchenStatus(raw) {
@@ -209,7 +342,7 @@ const STAFF_TITLE = {
 };
 let staffPick = "yonetici";
 const COMMISSION = 0.12;
-const CATS = ["Ana yemek", "Yan", "İçecek"];
+const CATS = ["Ana yemek", "Yan ürün", "Tatlılar", "İçecek"];
 const BUSY_CYCLE = ["low", "mid", "high"];
 const BUSY_LABEL = { low: "Düşük", mid: "Normal", high: "Yoğun" };
 
@@ -307,8 +440,8 @@ function allRestaurants() {
 
 function menuOf(restaurant) {
   const cloud = (runtime.menus || {})[restaurant.id];
-  if (cloud && cloud.length) return cloud;
-  return [...(restaurant.menu || []), ...extrasFor(restaurant.id)];
+  if (cloud && cloud.length) return sortMenu(cloud);
+  return sortMenu([...(restaurant.menu || []), ...extrasFor(restaurant.id)]);
 }
 
 function kitchenOrders() {
@@ -399,11 +532,124 @@ function dishVars(dish) {
     : [{ id: "std", name: "Standart", priceDelta: 0 }];
 }
 
+function foldTr(value) {
+  return String(value || "")
+    .toLocaleLowerCase("tr")
+    .replace(/ı/g, "i")
+    .replace(/ş/g, "s")
+    .replace(/ğ/g, "g")
+    .replace(/ü/g, "u")
+    .replace(/ö/g, "o")
+    .replace(/ç/g, "c");
+}
+
+function canonicalCat(raw, name) {
+  const n = foldTr(raw).replace(/\s+/g, " ").trim();
+  if (!n) return guessCat(name);
+  if (n === "yan" || n === "yan urun" || n === "yanurun" || n === "side" || n === "sides") return "Yan ürün";
+  if (n.startsWith("tatli") || n === "dessert" || n === "desserts" || n === "sweet") return "Tatlılar";
+  if (n.startsWith("icecek") || n === "drink" || n === "drinks" || n === "beverage") return "İçecek";
+  if (n.startsWith("ana") || n === "main" || n === "mains") return "Ana yemek";
+  if (CATS.includes(String(raw || "").trim())) return String(raw).trim();
+  return guessCat(name);
+}
+
+function catRank(cat) {
+  const i = CATS.indexOf(cat);
+  return i < 0 ? 99 : i;
+}
+
+function sortMenu(dishes) {
+  const tagged = (dishes || []).map((d, i) => {
+    const category = canonicalCat(d && d.category, d && d.name);
+    const photo = (d && d.photo) || guessPhoto(d && d.name);
+    return { d: { ...d, category, photo }, i };
+  });
+  tagged.sort((a, b) => {
+    const r = catRank(a.d.category) - catRank(b.d.category);
+    return r !== 0 ? r : a.i - b.i;
+  });
+  return tagged.map((x) => x.d);
+}
+
+function insertDishInCat(dishes, item) {
+  const next = { ...item, category: canonicalCat(item.category, item.name), photo: item.photo || guessPhoto(item.name) };
+  const sorted = sortMenu(dishes);
+  const rank = catRank(next.category);
+  let at = sorted.findIndex((d) => canonicalCat(d.category, d.name) === next.category);
+  if (at < 0) {
+    at = sorted.findIndex((d) => catRank(canonicalCat(d.category, d.name)) > rank);
+    if (at < 0) return [...sorted, next];
+  }
+  return [...sorted.slice(0, at), next, ...sorted.slice(at)];
+}
+
 function guessCat(name) {
-  const n = String(name || "").toLowerCase();
-  if (n.includes("cola") || n.includes("kola") || n.includes("ayran") || n.includes("çay") || n.includes("shake")) return "İçecek";
-  if (n.includes("patates") || n.includes("halka") || n.includes("sos") || n.includes("termos")) return "Yan";
+  const n = foldTr(name);
+  if (
+    n.includes("cola") || n.includes("kola") || n.includes("ayran") || n.includes("cay") ||
+    n.includes("shake") || n.includes("smoothie") || n.includes("soda") || n.includes("gazoz") ||
+    n.includes("fanta") || n.includes("sprite") || n.includes("kahve") || n.includes("espresso") ||
+    n.includes("latte") || n.includes("limonata") || n.includes("salgam") || n.includes("enerji") ||
+    n.includes("ice tea") || n.includes("icetea") || n.includes("meyve suyu") || n.includes("termos") ||
+    n.includes("maden suyu") || n.includes("sise su") || n === "su" || n.startsWith("su ")
+  ) return "İçecek";
+  if (
+    n.includes("tatli") || n.includes("kunefe") || n.includes("baklava") || n.includes("sutlac") ||
+    n.includes("kazandibi") || n.includes("dondurma") || n.includes("waffle") || n.includes("cheesecake") ||
+    n.includes("pasta") || n.includes("kek") || n.includes("lokma") || n.includes("tulumba") ||
+    n.includes("kadayif") || n.includes("katmer") || n.includes("profiterol") || n.includes("muhallebi") ||
+    n.includes("revani") || n.includes("irmik") || n.includes("asure") || n.includes("gullac") ||
+    n.includes("sekerpare") || n.includes("tiramisu") || n.includes("brownie") || n.includes("sufle") ||
+    n.includes("magnolia") || n.includes("kurabiye") || n.includes("donut")
+  ) return "Tatlılar";
+  if (
+    n.includes("patates") || n.includes("halka") || n.includes("sos") || n.includes("tursu") ||
+    n.includes("ezme") || n.includes("haydari") || n.includes("cacik") || n.includes("piyaz") ||
+    n.includes("coleslaw") || n.includes("nugget") || n.includes("sogan") || n.includes("dip")
+  ) return "Yan ürün";
   return "Ana yemek";
+}
+
+function guessPhoto(name) {
+  const n = foldTr(name);
+  if (n.includes("kunefe")) return "🥮";
+  if (n.includes("baklava") || n.includes("sobiyet") || n.includes("kadayif") || n.includes("katmer")) return "🍯";
+  if (n.includes("dondurma") || n.includes("ice cream")) return "🍨";
+  if (n.includes("waffle")) return "🧇";
+  if (n.includes("cheesecake") || n.includes("pasta") || n.includes("kek") || n.includes("sufle") || n.includes("tiramisu") || n.includes("brownie")) return "🍰";
+  if (n.includes("sutlac") || n.includes("muhallebi") || n.includes("kazandibi") || n.includes("pudding") || n.includes("gullac")) return "🍮";
+  if (n.includes("donut")) return "🍩";
+  if (n.includes("kurabiye") || n.includes("cookie")) return "🍪";
+  if (n.includes("cikolata") && !n.includes("sicak")) return "🍫";
+  if (n.includes("tatli") || n.includes("lokma") || n.includes("tulumba") || n.includes("revani")) return "🧁";
+  if (n.includes("pizza") || n.includes("margarita")) return "🍕";
+  if (n.includes("lahmacun") || n.includes("pide") || n.includes("gozleme") || n.includes("lavas")) return "🫓";
+  if (n.includes("simit")) return "🥯";
+  if (n.includes("baget") || n.includes("ekmek")) return n.includes("tost") || n.includes("sandvic") ? "🥪" : "🍞";
+  if (n.includes("tost") || n.includes("sandvic")) return "🥪";
+  if (n.includes("doner") || n.includes("durum")) return "🌯";
+  if (n.includes("cig kofte") || n.includes("cigkofte")) return "🥗";
+  if (n.includes("kofte")) return "🥩";
+  if (n.includes("spageti") || n.includes("spaghetti") || n.includes("makarna") || n.includes("penne") || n.includes("ravioli")) return "🍝";
+  if (n.includes("corba")) return "🍜";
+  if (n.includes("pilav") || n.includes("risotto")) return "🍛";
+  if (n.includes("manti")) return "🥟";
+  if (n.includes("patates") || n.includes("fries")) return "🍟";
+  if (n.includes("halka") || n.includes("sogan")) return "🧅";
+  if (n.includes("cola") || n.includes("kola") || n.includes("fanta") || n.includes("sprite") || n.includes("gazoz") || n.includes("soda")) return "🥤";
+  if (n.includes("cay")) return n.includes("termos") ? "🫖" : "🍵";
+  if (n.includes("termos")) return "🫖";
+  if (n.includes("kahve") || n.includes("espresso") || n.includes("latte") || n.includes("americano")) return "☕";
+  if (n.includes("ayran") || (n.includes("sut") && !n.includes("sutlac"))) return "🥛";
+  if (n.includes("meyve suyu") || n.includes("juice") || n.includes("limonata")) return "🧃";
+  if (n.includes("kanat") || n.includes("wing") || n.includes("tavuk") || n.includes("chicken") || n.includes("nugget")) return "🍗";
+  if (n.includes("burger") || n.includes("hamburger") || n.includes("whopper") || /\bmac\b/.test(n)) return "🍔";
+  if (n.includes("balik") || n.includes("fish")) return "🐟";
+  if (n.includes("karides")) return "🍤";
+  if (n.includes("kahvalti") || n.includes("omlet")) return "🍳";
+  if (n.includes("salata") || n.includes("falafel")) return n.includes("falafel") ? "🧆" : "🥗";
+  return "🍽️";
 }
 
 function mapSupabaseOrderRow(o = {}, tr = {}, existing = {}) {
@@ -1167,7 +1413,7 @@ async function tryRegister() {
         photoBg: "#1a2433",
         kcal: 380,
         stock: 60,
-        category: "Yan",
+        category: "Yan ürün",
         allergens: [],
         variations: [{ id: "std", name: "Standart", priceDelta: 0 }],
         soldOut: false
@@ -1219,6 +1465,7 @@ function enter(persistSession, user = session) {
   updateHeaderWho();
   connectRealtime();
   showTab(session.superAdmin ? "hq" : (!canKitchen() ? "orders" : "home"));
+  applyKeepAwake();
 }
 
 function storeSession() {
@@ -1235,6 +1482,7 @@ function storeSession() {
 }
 
 function doLogout() {
+  releaseWakeLock();
   stopTimers();
   session = null;
   localStorage.removeItem("konumum.web.session");
@@ -1311,6 +1559,7 @@ function applyCloudEvent(event) {
   if (event.type === "snapshot" && event.state) {
     runtime = Object.assign(runtime, event.state);
     runtime.orders = filterActiveBoardOrders(runtime.orders);
+    applyKeepAwake();
   }
   if (event.type === "order.upsert" && event.order) {
     dismissedOrderIds.delete(String(event.order.id));
@@ -1534,20 +1783,25 @@ function renderTabs() {
     return `<button type="button" data-tab="${id}" class="${on ? "on" : ""}">${ico}${title}</button>`;
   }).join("") + `
     <button class="mute-btn" id="muteBtn" type="button" title="Tüm sesleri sessize al / aç">${soundMuted ? "🔇 Sessiz" : "🔊 Ses açık"}</button>
+    <button class="mute-btn" id="keepAwakeBtn" type="button">🖥 Ekran uyanık</button>
     <button class="logout on" id="logout" type="button" style="color:#FF4272;border-color:rgba(255,66,114,.95);background:rgba(255,66,114,.14);font-weight:800">Çıkış</button>
   `;
   [...$("tabs").querySelectorAll("button[data-tab]")].forEach((btn) => {
     btn.onclick = () => showTab(btn.dataset.tab);
   });
   paintMute();
+  paintKeepAwake();
   const muteBtn = $("muteBtn");
   if (muteBtn) muteBtn.onclick = () => {
     soundMuted = !soundMuted;
     localStorage.setItem("konumum.web.muted", soundMuted ? "1" : "0");
     paintMute();
   };
+  const keepBtn = $("keepAwakeBtn");
+  if (keepBtn) keepBtn.onclick = () => setKeepAwake(!desiredKeepAwake());
   const logoutBtn = $("logout");
   if (logoutBtn) logoutBtn.onclick = doLogout;
+  applyKeepAwake();
 }
 
 function showTab(id) {
@@ -2014,11 +2268,11 @@ function dishFromForm() {
     id: (editing && editing.id) || ("web-" + Date.now()),
     name,
     price,
-    photo: ($("dishPhoto")?.value || "").trim() || (editing && editing.photo) || "🍽️",
+    photo: ($("dishPhoto")?.value || "").trim() || (editing && editing.photo) || guessPhoto(name) || "🍽️",
     photoBg: (editing && editing.photoBg) || "#1a2433",
     kcal: Number($("dishKcal")?.value || 0),
     stock: Number($("dishStock")?.value || 40),
-    category: $("dishCat")?.value || "Ana yemek",
+    category: canonicalCat($("dishCat")?.value, name),
     allergens,
     variations: parseVars($("dishVars")?.value || "Standart:0"),
     soldOut: Boolean($("dishSold")?.checked)
@@ -2064,28 +2318,35 @@ function renderMenu() {
   const dishes = menuOf(session);
   const editing = menuEditIndex != null ? dishes[menuEditIndex] : null;
   const commitLabel = editing ? "Kaydet" : "Ekle";
+  const grouped = CATS.map((cat) => ({
+    cat,
+    rows: dishes.map((d, i) => ({ d, i })).filter(({ d }) => canonicalCat(d.category, d.name) === cat)
+  })).filter((g) => g.rows.length);
   $("menuPane").innerHTML = `<div class="card">
     <h2>Menü & Stok Yönetimi (86)</h2>
-    <p class="note">Soldaki <b>⠿</b> tutamacından sürükleyerek öne çıkarmak istediğiniz ürünü yukarı alın. Sıra telefonda da aynıdır. Sağdaki <b>Ekle</b> ürünü listenin en üstüne koyar.</p>
-    <div id="dishList">${dishes.map((d, i) =>
-      `<div class="menu-card compact ${menuEditIndex === i ? "picked" : ""}" data-row="${i}">
-        <div class="dish">
-          <button type="button" class="drag-handle" data-drag="${i}" title="Sıra değiştir" aria-label="Sürükle">⠿</button>
-          <label class="toggle" style="margin:0;align-self:center">
-            <input type="checkbox" data-pick="${i}" ${menuEditIndex === i ? "checked" : ""} />
-          </label>
-          <div class="dish-photo" style="background:${esc(d.photoBg || "#1a2433")}">${esc(d.photo || "🍽️")}</div>
-          <div class="dish-copy">
-            <b>${esc(d.name)}</b>
-            <div class="kcal">${esc(d.category || guessCat(d.name))} · ₺${Number(d.price || 0)}${d.kcal ? " · " + d.kcal + " kcal" : ""} · stok ${d.stock ?? 99}</div>
-            ${d.soldOut || Number(d.stock ?? 99) <= 0 ? "<span class='sold-badge'>Tükendi (86)</span>" : ""}
+    <p class="note">Sıra sabit: <b>Ana yemek → Yan ürün → Tatlılar → İçecek</b>. İçecek ana yemeğin üstüne çıkmaz. <b>⠿</b> ile yalnızca kendi grubunun içinde yer değiştirirsiniz. Telefon menüsü de bu gruplarla gelir.</p>
+    <div id="dishList">${grouped.map((g) =>
+      `<h3 class="menu-cat-head">${esc(g.cat)}</h3>` +
+      g.rows.map(({ d, i }) =>
+        `<div class="menu-card compact ${menuEditIndex === i ? "picked" : ""}" data-row="${i}" data-cat="${esc(g.cat)}">
+          <div class="dish">
+            <button type="button" class="drag-handle" data-drag="${i}" title="Sadece ${esc(g.cat)} içinde sıra" aria-label="Sürükle">⠿</button>
+            <label class="toggle" style="margin:0;align-self:center">
+              <input type="checkbox" data-pick="${i}" ${menuEditIndex === i ? "checked" : ""} />
+            </label>
+            <div class="dish-photo" style="background:${esc(d.photoBg || "#1a2433")}">${esc(d.photo || guessPhoto(d.name))}</div>
+            <div class="dish-copy">
+              <b>${esc(d.name)}</b>
+              <div class="kcal">${esc(g.cat)} · ₺${Number(d.price || 0)}${d.kcal ? " · " + d.kcal + " kcal" : ""} · stok ${d.stock ?? 99}</div>
+              ${d.soldOut || Number(d.stock ?? 99) <= 0 ? "<span class='sold-badge'>Tükendi (86)</span>" : ""}
+            </div>
+            <div class="qty-row">
+              <button type="button" class="tiny edit" data-edit="${i}" title="Düzenle">✏️</button>
+              <button type="button" class="tiny" data-del="${i}">Sil</button>
+            </div>
           </div>
-          <div class="qty-row">
-            <button type="button" class="tiny edit" data-edit="${i}" title="Düzenle">✏️</button>
-            <button type="button" class="tiny" data-del="${i}">Sil</button>
-          </div>
-        </div>
-      </div>`
+        </div>`
+      ).join("")
     ).join("") || "<p class='note'>Henüz ürün yok. Aşağıdaki formdan ekleyin.</p>"}</div>
     <h3 style="margin-top:18px">${editing ? "Ürünü düzenle" : "Yeni ürün"}</h3>
     <div class="menu-compose">
@@ -2102,7 +2363,9 @@ function renderMenu() {
           <div><label>STOK</label><input id="dishStock" type="number" placeholder="40" value="40" /></div>
           <div><label>VARYASYON / MODIFIER (ad:fiyat)</label><input id="dishVars" value="Standart:0" /></div>
         </div>
-        <div class="emoji-pick" id="newPhoto">${PHOTOS.map((p) => `<button type="button" data-newp="${p}">${p}</button>`).join("")}</div>
+        <div class="emoji-pick" id="newPhoto">${PHOTO_GROUPS.map((g) =>
+          `<div class="emoji-group"><span>${esc(g.label)}</span>${g.items.map((p) => `<button type="button" data-newp="${p}">${p}</button>`).join("")}</div>`
+        ).join("")}</div>
         <div class="tags" id="dishAllergens" style="margin-top:8px">
           ${ALLERGENS.map((a) => `<button type="button" class="tag" data-a="${esc(a)}">${esc(a)}</button>`).join("")}
         </div>
@@ -2172,7 +2435,7 @@ function parseVars(text) {
 
 function writeSessionMenu(dishes) {
   runtime.menus = runtime.menus || {};
-  runtime.menus[session.id] = dishes;
+  runtime.menus[session.id] = sortMenu(dishes);
 }
 
 function startEditDish(index) {
@@ -2185,6 +2448,9 @@ function startEditDish(index) {
 function reorderDishes(from, to) {
   const dishes = menuOf(session).slice();
   if (from === to || from < 0 || to < 0 || from >= dishes.length || to >= dishes.length) return;
+  const fromCat = canonicalCat(dishes[from].category, dishes[from].name);
+  const toCat = canonicalCat(dishes[to].category, dishes[to].name);
+  if (fromCat !== toCat) return;
   const [item] = dishes.splice(from, 1);
   dishes.splice(to, 0, item);
   if (menuEditIndex === from) menuEditIndex = to;
@@ -2212,7 +2478,8 @@ function bindDishDrag() {
       handle.onpointermove = (move) => {
         const el = document.elementFromPoint(move.clientX, move.clientY);
         const over = el && el.closest("#dishList [data-row]");
-        list.querySelectorAll("[data-row]").forEach((r) => r.classList.toggle("drag-over", r === over && Number(over.dataset.row) !== from));
+        const sameCat = over && over.dataset.cat === handle.closest("[data-row]")?.dataset.cat;
+        list.querySelectorAll("[data-row]").forEach((r) => r.classList.toggle("drag-over", r === over && sameCat && Number(over.dataset.row) !== from));
       };
       handle.onpointerup = (up) => {
         up.preventDefault();
@@ -2222,7 +2489,8 @@ function bindDishDrag() {
         list.querySelectorAll("[data-row]").forEach((r) => r.classList.remove("dragging", "drag-over"));
         const el = document.elementFromPoint(up.clientX, up.clientY);
         const over = el && el.closest("#dishList [data-row]");
-        if (over) reorderDishes(from, Number(over.dataset.row));
+        const sameCat = over && over.dataset.cat === handle.closest("[data-row]")?.dataset.cat;
+        if (over && sameCat) reorderDishes(from, Number(over.dataset.row));
       };
     };
   });
@@ -2240,7 +2508,7 @@ async function commitDishToList() {
     current[menuEditIndex] = { ...current[menuEditIndex], ...item };
     writeSessionMenu(current);
   } else {
-    writeSessionMenu([item, ...current]);
+    writeSessionMenu(insertDishInCat(current, item));
     const extra = extrasFor(session.id);
     extra.unshift(item);
     runtime.menuExtras[session.id] = extra;
@@ -2267,22 +2535,29 @@ function renderLiveMenu() {
   if (!pane || !session) return;
   const dishes = menuOf(session);
   const flash = liveMenuFlash;
+  const grouped = CATS.map((cat) => ({
+    cat,
+    rows: dishes.filter((d) => canonicalCat(d.category, d.name) === cat)
+  })).filter((g) => g.rows.length);
   pane.innerHTML = `<div class="card">
     <h2>Canlı menü</h2>
-    <p class="note">Mobil uygulamada yayınlanan menü. Fiyat, fotoğraf ve tükendi hali telefonla aynıdır. Düzenlemek için <b>Menü &amp; Stok (86)</b> sekmesini kullanın.</p>
+    <p class="note">Mobil ile aynı gruplar: Ana yemek, Yan ürün, Tatlılar, İçecek. Fiyat ve ikon telefonda da böyledir. Sıra değiştirmek için <b>Menü &amp; Stok (86)</b>.</p>
     ${flash ? `<div class="ok">${esc(flash)}</div>` : ""}
-    ${dishes.map((d) =>
-      `<div class="menu-card">
-        <div class="dish ${d.soldOut || Number(d.stock ?? 99) <= 0 ? "sold" : ""}">
-          <div class="dish-photo" style="background:${esc(d.photoBg || "#1a2433")}">${esc(d.photo || "🍽️")}</div>
-          <div class="dish-copy">
-            <b>${esc(d.name)}</b>
-            <div class="kcal">${esc(d.category || guessCat(d.name))} · ₺${Number(d.price || 0)}${d.kcal ? " · " + d.kcal + " kcal" : ""}</div>
-            ${d.soldOut || Number(d.stock ?? 99) <= 0 ? "<span class='sold-badge'>Tükendi (86)</span>" : ""}
+    ${grouped.map((g) =>
+      `<h3 class="menu-cat-head">${esc(g.cat)}</h3>` +
+      g.rows.map((d) =>
+        `<div class="menu-card">
+          <div class="dish ${d.soldOut || Number(d.stock ?? 99) <= 0 ? "sold" : ""}">
+            <div class="dish-photo" style="background:${esc(d.photoBg || "#1a2433")}">${esc(d.photo || guessPhoto(d.name))}</div>
+            <div class="dish-copy">
+              <b>${esc(d.name)}</b>
+              <div class="kcal">${esc(g.cat)} · ₺${Number(d.price || 0)}${d.kcal ? " · " + d.kcal + " kcal" : ""}</div>
+              ${d.soldOut || Number(d.stock ?? 99) <= 0 ? "<span class='sold-badge'>Tükendi (86)</span>" : ""}
+            </div>
+            <div style="color:var(--neon);font-weight:800;white-space:nowrap">₺${Number(d.price || 0)}</div>
           </div>
-          <div style="color:var(--neon);font-weight:800;white-space:nowrap">₺${Number(d.price || 0)}</div>
-        </div>
-      </div>`
+        </div>`
+      ).join("")
     ).join("") || "<p class='note'>Henüz yayınlanmış ürün yok. Menü &amp; Stok (86) üzerinden ekleyin.</p>"}
   </div>`;
 }
@@ -2297,9 +2572,8 @@ async function removeDish(index) {
 }
 
 async function publishMenu() {
-  const items = menuOf(session);
   runtime.menus = runtime.menus || {};
-  runtime.menus[session.id] = items;
+  runtime.menus[session.id] = sortMenu(menuOf(session));
   await persist();
 }
 
@@ -2396,6 +2670,10 @@ function renderProfile() {
         <div class="note" style="margin-top:4px">
           Manuel Durum: <b>${st.open ? "Açık" : "Kapalı"}</b> · Çalışma Saatleri: <b>${esc(st.hours)}</b> (${st.withinHours ? "Mesai saatleri içinde" : "Mesai saatleri dışında"}) · Yoğunluk: <b>${esc(BUSY_LABEL[st.busy])}</b>
         </div>
+        <label class="toggle" style="margin-top:10px">
+          <input type="checkbox" id="pKeepAwake" ${p.kdsKeepAwake !== false ? "checked" : ""} />
+          Mutfak ekranı uykuya geçmesin · ses ve sipariş kaçmasın (bu restoranın açık panelleri)
+        </label>
       </div>
       <div style="display:flex;gap:8px;align-items:center">
         <button type="button" class="ghost" id="profToggleOpen" style="width:auto;margin:0;padding:0 14px;height:38px;border-color:${st.open ? "rgba(255,66,114,.85)" : "rgba(56,242,122,.85)"};color:${st.open ? "#FF4272" : "#38F27A"}">
@@ -2528,6 +2806,9 @@ function renderProfile() {
       );
     };
   }
+  if ($("pKeepAwake")) {
+    $("pKeepAwake").onchange = () => setKeepAwake($("pKeepAwake").checked);
+  }
   if ($("profToggleOpen")) {
     $("profToggleOpen").onclick = async () => {
       const cur = storeOpenState(session.id);
@@ -2584,13 +2865,17 @@ async function saveProfile() {
     logoFg: $("pLogoFg").value.trim(),
     latitude: Number.isFinite(latVal) ? latVal : (session.latitude ?? 41.3320),
     longitude: Number.isFinite(lngVal) ? lngVal : (session.longitude ?? 36.2730),
+    kdsKeepAwake: $("pKeepAwake") ? Boolean($("pKeepAwake").checked) : desiredKeepAwake(),
     updatedAt: new Date().toISOString()
   };
   runtime.profiles[session.id] = Object.assign({}, runtime.profiles[session.id] || {}, next);
   Object.assign(session, next);
+  keepAwake = next.kdsKeepAwake !== false;
+  localStorage.setItem("konumum.web.keepAwake", keepAwake ? "1" : "0");
   await persist();
   storeSession();
   updateHeaderWho();
+  applyKeepAwake();
   $("profMsg").className = "ok";
   $("profMsg").textContent = "İşletme, vergi ve IBAN bilgileri buluta kaydedildi.";
 }
