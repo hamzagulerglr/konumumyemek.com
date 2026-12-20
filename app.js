@@ -162,11 +162,16 @@ function kitchenStatusRank(raw) {
 }
 function pickKitchenStatus(orderStatus, trackingStatus, existingStatus) {
   const fromOrder = normalizeKitchenStatus(orderStatus);
+  const fromTrack = normalizeKitchenStatus(trackingStatus);
   const fromExist = normalizeKitchenStatus(existingStatus);
-  if (fromOrder === "iptal" || fromExist === "iptal") return "iptal";
-  if (fromOrder) return fromOrder;
-  if (fromExist) return fromExist;
-  return "iletildi";
+  if (fromOrder === "iptal" || fromTrack === "iptal" || fromExist === "iptal") return "iptal";
+  const ranks = [fromOrder, fromTrack, fromExist].map(kitchenStatusRank);
+  const best = Math.max(-1, ...ranks);
+  if (best < 0) return "iletildi";
+  if (kitchenStatusRank(fromExist) === best && fromExist) return fromExist;
+  if (kitchenStatusRank(fromOrder) === best && fromOrder) return fromOrder;
+  if (kitchenStatusRank(fromTrack) === best && fromTrack) return fromTrack;
+  return fromExist || fromOrder || fromTrack || "iletildi";
 }
 const STATUS_LABEL = {
   iletildi: "İletildi",
@@ -1584,36 +1589,58 @@ async function setOrderStatus(id, status, prep, cancelReason) {
   const row = (runtime.orders || []).find((o) => o.id === id);
   if (row) {
     row.status = status;
+    row.updatedAt = new Date().toISOString();
     if (prep) row.prepMinutes = Number(prep);
     if (cancelReason) row.cancelReason = cancelReason;
   }
   localStorage.setItem("konumum.web.runtime", JSON.stringify(runtime));
-  if (sbClient) {
-    try {
-      const patch = {
-        order_status: status,
-        updated_at: new Date().toISOString()
-      };
-      if (prep) patch.prep_minutes = Number(prep);
-      if (cancelReason) patch.cancel_reason = cancelReason;
-      await sbClient.from("orders").update(patch).eq("id", id);
-      if (status === "iptal") {
-        await sbClient.from("live_tracking").delete().eq("order_id", id);
-      } else {
-        await sbClient.from("live_tracking").update({
-          order_status: status,
-          updated_at: new Date().toISOString()
-        }).eq("order_id", id);
-      }
-    } catch { /* ignore */ }
-  }
-  await persist();
   if (tab === "orders") renderOrders();
   if (tab === "home") {
     renderKds();
     renderLiveList();
     draw();
   }
+  const nowIso = new Date().toISOString();
+  const patch = {
+    order_status: status,
+    updated_at: nowIso
+  };
+  if (prep) patch.prep_minutes = Number(prep);
+  if (cancelReason) patch.cancel_reason = cancelReason;
+  const enc = encodeURIComponent(id);
+  try {
+    await fetch(`${SUPABASE_URL}/rest/v1/orders?id=eq.${enc}`, {
+      method: "PATCH",
+      headers: supabaseHeaders("return=minimal"),
+      body: JSON.stringify(patch)
+    });
+    if (status === "iptal") {
+      await fetch(`${SUPABASE_URL}/rest/v1/live_tracking?order_id=eq.${enc}`, {
+        method: "DELETE",
+        headers: supabaseHeaders("return=minimal")
+      });
+    } else {
+      await fetch(`${SUPABASE_URL}/rest/v1/live_tracking?order_id=eq.${enc}`, {
+        method: "PATCH",
+        headers: supabaseHeaders("return=minimal"),
+        body: JSON.stringify({ order_status: status, updated_at: nowIso })
+      });
+    }
+  } catch { /* ignore */ }
+  if (sbClient) {
+    try {
+      await sbClient.from("orders").update(patch).eq("id", id);
+      if (status === "iptal") {
+        await sbClient.from("live_tracking").delete().eq("order_id", id);
+      } else {
+        await sbClient.from("live_tracking").update({
+          order_status: status,
+          updated_at: nowIso
+        }).eq("order_id", id);
+      }
+    } catch { /* ignore */ }
+  }
+  await persist();
 }
 
 function bindOrderActions(root) {
@@ -1626,6 +1653,7 @@ function bindOrderActions(root) {
         const sel = root.querySelector(`[data-rejsel="${oid}"]`);
         reason = sel ? sel.value : "Yoğunluk nedeniyle reddedildi";
       }
+      btn.disabled = true;
       setOrderStatus(oid, st, btn.dataset.prep, reason);
     };
   });
