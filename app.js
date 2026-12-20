@@ -122,33 +122,32 @@ function desiredKeepAwake() {
 function paintKeepAwake() {
   const btn = $("keepAwakeBtn");
   if (!btn) return;
-  const on = desiredKeepAwake();
+  const on = keepAwake;
   btn.textContent = on ? "🖥️" : "💤";
   btn.setAttribute("aria-label", on ? "Ekran uyanık" : "Ekran uyuyabilir");
   btn.title = on
-    ? "Ekran uyanık · tıkla uykuya izin ver"
-    : "Ekran uyuyabilir · tıkla uyanık tut";
+    ? "Ekran uyanık · tıkla kapat"
+    : "Ekran kapalı · tıkla uyanık tut";
   btn.classList.toggle("muted", !on);
 }
 
 async function setKeepAwake(on) {
   keepAwake = Boolean(on);
   localStorage.setItem("konumum.web.keepAwake", keepAwake ? "1" : "0");
+  paintKeepAwake();
   if (session) {
     runtime.profiles = runtime.profiles || {};
     runtime.profiles[session.id] = Object.assign({}, profileOf(session.id), { kdsKeepAwake: keepAwake });
     persist().catch(() => {});
   }
-  paintKeepAwake();
   await applyKeepAwake();
 }
 
 async function applyKeepAwake() {
-  keepAwake = desiredKeepAwake();
-  localStorage.setItem("konumum.web.keepAwake", keepAwake ? "1" : "0");
   paintKeepAwake();
   if (!session || !keepAwake || document.visibilityState !== "visible") {
     releaseWakeLock();
+    paintKeepAwake();
     return;
   }
   await requestWakeLock();
@@ -1456,6 +1455,8 @@ function enter(persistSession, user = session) {
   session = user;
   session.role = "restaurant";
   if (session.superAdmin) session.staffRole = "yonetici";
+  keepAwake = desiredKeepAwake();
+  localStorage.setItem("konumum.web.keepAwake", keepAwake ? "1" : "0");
   if (persistSession) storeSession();
   $("loginCard").classList.add("hidden");
   $("brandMark")?.classList.add("hidden");
@@ -1786,7 +1787,7 @@ function renderTabs() {
   }).join("") + `
     <span class="kds-icon-row" role="group" aria-label="Ses ve ekran">
       <button class="mute-btn kds-icon-btn" id="muteBtn" type="button" title="Ses">${soundMuted ? "🔇" : "🔊"}</button>
-      <button class="mute-btn kds-icon-btn" id="keepAwakeBtn" type="button" title="Ekran">🖥️</button>
+      <button class="mute-btn kds-icon-btn ${keepAwake ? "" : "muted"}" id="keepAwakeBtn" type="button" title="Ekran">${keepAwake ? "🖥️" : "💤"}</button>
     </span>
     <button class="logout on" id="logout" type="button" style="color:#FF4272;border-color:rgba(255,66,114,.95);background:rgba(255,66,114,.14);font-weight:800">Çıkış</button>
   `;
@@ -1802,7 +1803,7 @@ function renderTabs() {
     paintMute();
   };
   const keepBtn = $("keepAwakeBtn");
-  if (keepBtn) keepBtn.onclick = () => setKeepAwake(!desiredKeepAwake());
+  if (keepBtn) keepBtn.onclick = () => setKeepAwake(!keepAwake);
   const logoutBtn = $("logout");
   if (logoutBtn) logoutBtn.onclick = doLogout;
   applyKeepAwake();

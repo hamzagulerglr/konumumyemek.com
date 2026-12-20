@@ -168,11 +168,17 @@ h1 {
   height: 40px;
   padding: 0;
   border-radius: 12px;
-  font-size: 18px;
+  font-size: 20px;
   line-height: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  background: rgba(58,241,215,.16);
+}
+.tabs button.kds-icon-btn.muted,
+.kds-icon-btn.muted {
+  background: rgba(255,66,114,.2);
+  border-color: rgba(255,66,114,.85);
 }
 .tabs button.logout {
   border-color: rgba(255,66,114,.95);
