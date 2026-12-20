@@ -106,7 +106,9 @@ function playTones(freqs, wave = "triangle", ms = 180) {
 function paintMute() {
   const btn = $("muteBtn");
   if (!btn) return;
-  btn.textContent = soundMuted ? "🔇 Sessiz" : "🔊 Ses açık";
+  btn.textContent = soundMuted ? "🔇" : "🔊";
+  btn.setAttribute("aria-label", soundMuted ? "Ses kapalı" : "Ses açık");
+  btn.title = soundMuted ? "Ses kapalı · tıkla aç" : "Ses açık · tıkla kapat";
   btn.classList.toggle("muted", soundMuted);
   if (!soundMuted) unlockAudio();
 }
@@ -121,12 +123,12 @@ function paintKeepAwake() {
   const btn = $("keepAwakeBtn");
   if (!btn) return;
   const on = desiredKeepAwake();
-  const lockOn = Boolean(screenWakeSentinel && !screenWakeSentinel.released);
-  btn.textContent = on ? (lockOn || wakeFallbackVideo ? "🖥 Ekran uyanık" : "🖥 Ekran uyanık") : "💤 Uyku açık";
-  btn.classList.toggle("muted", !on);
+  btn.textContent = on ? "🖥️" : "💤";
+  btn.setAttribute("aria-label", on ? "Ekran uyanık" : "Ekran uyuyabilir");
   btn.title = on
-    ? "Bu restoran paneli açıkken ekran uykuya geçmez. Ses de duyulur. Tüm açık mutfak tarayıcılarına yayılır."
-    : "Ekran uykuya geçebilir; sipariş sesi kaçabilir.";
+    ? "Ekran uyanık · tıkla uykuya izin ver"
+    : "Ekran uyuyabilir · tıkla uyanık tut";
+  btn.classList.toggle("muted", !on);
 }
 
 async function setKeepAwake(on) {
@@ -1782,8 +1784,10 @@ function renderTabs() {
     const on = id === tab;
     return `<button type="button" data-tab="${id}" class="${on ? "on" : ""}">${ico}${title}</button>`;
   }).join("") + `
-    <button class="mute-btn" id="muteBtn" type="button" title="Tüm sesleri sessize al / aç">${soundMuted ? "🔇 Sessiz" : "🔊 Ses açık"}</button>
-    <button class="mute-btn" id="keepAwakeBtn" type="button">🖥 Ekran uyanık</button>
+    <span class="kds-icon-row" role="group" aria-label="Ses ve ekran">
+      <button class="mute-btn kds-icon-btn" id="muteBtn" type="button" title="Ses">${soundMuted ? "🔇" : "🔊"}</button>
+      <button class="mute-btn kds-icon-btn" id="keepAwakeBtn" type="button" title="Ekran">🖥️</button>
+    </span>
     <button class="logout on" id="logout" type="button" style="color:#FF4272;border-color:rgba(255,66,114,.95);background:rgba(255,66,114,.14);font-weight:800">Çıkış</button>
   `;
   [...$("tabs").querySelectorAll("button[data-tab]")].forEach((btn) => {
