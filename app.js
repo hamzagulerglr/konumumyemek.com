@@ -1566,20 +1566,20 @@ function orderActions(order) {
   const slip = canCash() ? `<button class="go" data-print="${esc(order.id)}">Adisyon Yazdır</button>` : "";
   if (status === "iletildi") {
     return `<div class="act" style="flex-wrap:wrap">
-      <button class="go" data-st="kabul" data-oid="${esc(order.id)}">Mutfağa Al</button>
+      <button type="button" class="go" data-st="kabul" data-oid="${esc(order.id)}">Mutfağa Al</button>
       <select data-rejsel="${esc(order.id)}" style="background:#0d1322;color:#FF4272;border:1px solid rgba(255,66,114,.55);border-radius:8px;padding:4px 6px;font-size:11px;font-weight:700">
         <option value="Yoğunluk nedeniyle reddedildi">Red: Yoğunluk</option>
         <option value="Ürün / malzeme tükendi (86)">Red: Ürün Tükendi</option>
         <option value="Şube kapanış saatinde">Red: Kapanış Saati</option>
       </select>
-      <button class="stop" data-st="iptal" data-oid="${esc(order.id)}">Reddet</button>
+      <button type="button" class="stop" data-st="iptal" data-oid="${esc(order.id)}">Reddet</button>
     </div>`;
   }
   if (status === "kabul") {
-    return `<div class="act"><button class="ok" data-st="hazir" data-oid="${esc(order.id)}">Paket Hazır</button>${slip}</div>`;
+    return `<div class="act"><button type="button" class="ok" data-st="hazir" data-oid="${esc(order.id)}">Paket Hazır</button>${slip}</div>`;
   }
   if (status === "hazir") {
-    return `<div class="act">${slip}<button class="ok" data-st="teslim" data-oid="${esc(order.id)}">Camdan Teslim</button></div>`;
+    return `<div class="act">${slip}<button type="button" class="ok" data-st="teslim" data-oid="${esc(order.id)}">Camdan Teslim</button></div>`;
   }
   if (status === "teslim") return `<div class="act">${slip}</div>`;
   return "";
