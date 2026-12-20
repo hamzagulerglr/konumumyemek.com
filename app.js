@@ -2015,7 +2015,43 @@ function ticketCard(order, isNew) {
   </div>`;
 }
 
+function ensureKdsTitleLegend() {
+  const head = document.querySelector(".kds-head");
+  if (!head) return;
+  const h2 = head.querySelector("h2");
+  if (!h2) return;
+  let row = head.querySelector(".kds-title-row");
+  if (!row) {
+    row = document.createElement("div");
+    row.className = "kds-title-row";
+    const wrap = h2.parentElement;
+    if (wrap && wrap !== head) {
+      wrap.parentNode.insertBefore(row, wrap);
+    } else {
+      head.insertBefore(row, head.firstChild);
+    }
+    row.appendChild(h2);
+    if (wrap && wrap !== head && wrap !== row && !wrap.childElementCount) wrap.remove();
+  } else if (h2.parentElement !== row) {
+    row.insertBefore(h2, row.firstChild);
+  }
+  let legend = row.querySelector(":scope > .legend");
+  if (!legend) {
+    legend = document.createElement("p");
+    legend.className = "legend note";
+    row.appendChild(legend);
+  }
+  head.querySelectorAll(".legend").forEach((el) => {
+    if (el !== legend) el.remove();
+  });
+  legend.innerHTML =
+    '<span class="g">● Yeni sipariş</span>' +
+    '<span class="y">● Orta mesafe</span>' +
+    '<span class="r">● Kapı önü</span>';
+}
+
 function renderKds() {
+  ensureKdsTitleLegend();
   const board = $("kdsBoard");
   if (!board) return;
   if (kdsUserEditing()) return;
