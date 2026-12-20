@@ -1639,30 +1639,36 @@ async function setOrderStatus(id, status, prep, cancelReason) {
       headers: supabaseHeaders("return=minimal"),
       body: JSON.stringify(patch)
     });
-    if (status === "iptal") {
-      await fetch(`${SUPABASE_URL}/rest/v1/live_tracking?order_id=eq.${enc}`, {
-        method: "DELETE",
-        headers: supabaseHeaders("return=minimal")
-      });
-    } else {
-      await fetch(`${SUPABASE_URL}/rest/v1/live_tracking?order_id=eq.${enc}`, {
-        method: "PATCH",
-        headers: supabaseHeaders("return=minimal"),
-        body: JSON.stringify({ order_status: status, updated_at: nowIso })
-      });
-    }
+    await fetch(`${SUPABASE_URL}/rest/v1/live_tracking?on_conflict=order_id`, {
+      method: "POST",
+      headers: supabaseHeaders("resolution=merge-duplicates,return=minimal"),
+      body: JSON.stringify({
+        order_id: id,
+        restaurant_id: (row && row.restaurantId) || (session && session.id) || "",
+        plate: (row && row.plate) || "-",
+        order_status: status,
+        updated_at: nowIso,
+        trigger_alarm: false,
+        at_door: Boolean(row && row.atDoor)
+      })
+    });
+    await fetch(`${SUPABASE_URL}/rest/v1/live_tracking?order_id=eq.${enc}`, {
+      method: "PATCH",
+      headers: supabaseHeaders("return=minimal"),
+      body: JSON.stringify({ order_status: status, updated_at: nowIso })
+    });
   } catch { /* ignore */ }
   if (sbClient) {
     try {
       await sbClient.from("orders").update(patch).eq("id", id);
-      if (status === "iptal") {
-        await sbClient.from("live_tracking").delete().eq("order_id", id);
-      } else {
-        await sbClient.from("live_tracking").update({
-          order_status: status,
-          updated_at: nowIso
-        }).eq("order_id", id);
-      }
+      await sbClient.from("live_tracking").upsert({
+        order_id: id,
+        restaurant_id: (row && row.restaurantId) || (session && session.id) || "",
+        plate: (row && row.plate) || "-",
+        order_status: status,
+        updated_at: nowIso,
+        trigger_alarm: false
+      }, { onConflict: "order_id" });
     } catch { /* ignore */ }
   }
   await persist();
