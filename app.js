@@ -945,20 +945,36 @@ function compressLogoFile(file) {
   });
 }
 
-function paintLogoPreview() {
-  const box = $("logoPreview");
+function storeLogoState() {
+  const fromForm = Boolean($("pLogoBg") || $("pMark") || $("pLogoImage"));
+  const bg = fromForm ? normHexColor($("pLogoBg")?.value, "#3AF1D7") : normHexColor(session && session.logoBg, "#3AF1D7");
+  const fg = fromForm ? normHexColor($("pLogoFg")?.value, "#0B0F19") : normHexColor(session && session.logoFg, "#0B0F19");
+  const mark = fromForm
+    ? (($("pMark")?.value || "M").slice(0, 4) || "M")
+    : String((session && session.logoMark) || "M").slice(0, 4);
+  const img = fromForm ? valOf("pLogoImage") : String((session && session.logoImage) || "");
+  return { bg, fg, mark, img };
+}
+
+function paintStoreLogoBox(box, state) {
   if (!box) return;
-  const bg = normHexColor($("pLogoBg")?.value, "#3AF1D7");
-  const fg = normHexColor($("pLogoFg")?.value, "#0B0F19");
-  const mark = ($("pMark")?.value || "M").slice(0, 4);
-  const img = valOf("pLogoImage");
-  box.style.background = bg;
-  box.style.color = fg;
-  if (img) {
-    box.innerHTML = `<img alt="" src="${img.replace(/"/g, "")}" />`;
+  const st = state || storeLogoState();
+  box.style.background = st.bg;
+  box.style.color = st.fg;
+  box.replaceChildren();
+  if (st.img) {
+    const pic = document.createElement("img");
+    pic.alt = "";
+    pic.src = st.img;
+    box.appendChild(pic);
   } else {
-    box.textContent = mark;
+    box.textContent = st.mark || "M";
   }
+}
+
+function paintLogoPreview() {
+  paintStoreLogoBox($("logoPreview"));
+  paintStoreLogoBox($("storeLogo"));
 }
 
 function logoPatchFromForm() {
@@ -1583,6 +1599,12 @@ function updateHeaderWho() {
     : `<span style="color:#FF4272;font-weight:800">● KAPALI (${st.open ? `Mesai Dışı · ${esc(st.hours)}` : `Manuel Kapalı · ${esc(st.hours)}`})</span>`;
   const whoName = displayStoreName();
   $("who").innerHTML = `${esc(whoName)} · ${esc(roleLabel)} · ${statusBadge}`;
+  paintStoreLogoBox($("storeLogo"), {
+    bg: normHexColor(session.logoBg, "#3AF1D7"),
+    fg: normHexColor(session.logoFg, "#0B0F19"),
+    mark: String(session.logoMark || (whoName || "M").slice(0, 2)).slice(0, 4),
+    img: String(session.logoImage || "")
+  });
 }
 
 $("login").onclick = tryLogin;
@@ -3092,11 +3114,11 @@ function renderProfile() {
     <h3 style="margin-top:18px">Restoran Logosu (Mobil Uygulama Vitrini)</h3>
     <p class="note">Resim yükleyin ve zemin rengini seçin. Bu kare müşteri uygulamasındaki restoran listesinde görünür. Resim yoksa kısaltma kullanılır.</p>
     <div class="logo-edit">
-      <div class="logo" id="logoPreview" style="background:${esc(normHexColor(p.logoBg || session.logoBg, "#3AF1D7"))};color:${esc(normHexColor(p.logoFg || session.logoFg, "#0B0F19"))}">${p.logoImage || session.logoImage ? `<img alt="" src="${esc(p.logoImage || session.logoImage)}" />` : esc(p.logoMark || session.logoMark || "M")}</div>
+      <div class="logo" id="logoPreview"></div>
       <div class="grid2" style="flex:1">
         <div style="grid-column:1 / -1">
-          <label>LOGO RESMİ</label>
-          <input type="hidden" id="pLogoImage" value="${esc(p.logoImage || session.logoImage || "")}" />
+          <label>LOGO RESMİ (SOLDAKİ KAREYE GELİR)</label>
+          <input type="hidden" id="pLogoImage" value="" />
           <div class="logo-file-row">
             <input type="file" id="pLogoFile" accept="image/png,image/jpeg,image/webp,image/gif" />
             <button type="button" class="ghost" id="btnClearLogo" style="width:auto;margin:0;padding:0 12px;height:40px">Resmi Kaldır</button>
@@ -3295,6 +3317,9 @@ function renderProfile() {
       if ($("pLogoFile")) $("pLogoFile").value = "";
       await saveLogoNow("Logo resmi kaldırıldı.");
     };
+  }
+  if ($("pLogoImage")) {
+    $("pLogoImage").value = String(p.logoImage || session.logoImage || "");
   }
   paintLogoPreview();
 }

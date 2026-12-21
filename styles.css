@@ -301,8 +301,8 @@ body.desk .wrap {
 .logo img {
   width: 100%;
   height: 100%;
-  object-fit: contain;
-  border-radius: 12px;
+  object-fit: cover;
+  border-radius: inherit;
   display: block;
 }
 .brand-grid {
@@ -340,6 +340,14 @@ body.desk .wrap {
   width: 96px;
   height: 96px;
   margin: 0;
+  font-size: 28px;
+}
+.bar-brand .store-mark {
+  width: 42px;
+  height: 42px;
+  margin: 0;
+  border-radius: 12px;
+  font-size: 11px;
 }
 .brand small { display: block; font-size: 12px; font-weight: 600; min-height: 32px; }
 .brand:hover { border-color: var(--neon); }
