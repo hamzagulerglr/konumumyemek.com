@@ -907,21 +907,108 @@ function normHexColor(v, fallback) {
   return fallback || "#3AF1D7";
 }
 
+const liveLogoById = {};
+
+function logoStoreKey(id) {
+  return "konumum.web.logo." + String(id || "");
+}
+
+function readStoredLogo(id) {
+  if (!id) return "";
+  if (liveLogoById[id]) return liveLogoById[id];
+  try {
+    const raw = localStorage.getItem(logoStoreKey(id)) || "";
+    if (raw && raw.slice(0, 10) === "data:image") {
+      liveLogoById[id] = raw;
+      return raw;
+    }
+  } catch { /* ignore */ }
+  const fromProf = runtime.profiles && runtime.profiles[id] && runtime.profiles[id].logoImage;
+  return String(fromProf || "").slice(0, 10) === "data:image" ? String(fromProf) : "";
+}
+
+function writeStoredLogo(id, data) {
+  if (!id) return;
+  const img = String(data || "");
+  if (img.slice(0, 10) === "data:image") {
+    liveLogoById[id] = img;
+    try { localStorage.setItem(logoStoreKey(id), img); } catch { /* quota */ }
+    if (runtime.profiles && runtime.profiles[id]) runtime.profiles[id].logoImage = img;
+    if (session && session.id === id) session.logoImage = img;
+  } else {
+    delete liveLogoById[id];
+    try { localStorage.removeItem(logoStoreKey(id)); } catch { /* ignore */ }
+    if (runtime.profiles && runtime.profiles[id]) runtime.profiles[id].logoImage = "";
+    if (session && session.id === id) session.logoImage = "";
+  }
+}
+
+function hydrateLogosFromStorage() {
+  Object.keys(runtime.profiles || {}).forEach((id) => {
+    const img = readStoredLogo(id);
+    if (img && runtime.profiles[id]) runtime.profiles[id].logoImage = img;
+  });
+  if (session && session.id) {
+    const img = readStoredLogo(session.id);
+    if (img) session.logoImage = img;
+  }
+}
+
+function stripLogoImages(profiles) {
+  const out = {};
+  Object.entries(profiles || {}).forEach(([id, prof]) => {
+    if (!prof || typeof prof !== "object") return;
+    const copy = { ...prof };
+    if (copy.logoImage && String(copy.logoImage).slice(0, 10) === "data:image") {
+      copy.hasLogo = true;
+      delete copy.logoImage;
+    }
+    out[id] = copy;
+  });
+  return out;
+}
+
+function loadImageFromFile(file) {
+  return new Promise((resolve, reject) => {
+    const fail = () => reject(new Error("Resim okunamadı."));
+    const fromUrl = (src, revoke) => {
+      const img = new Image();
+      img.onload = () => {
+        if (revoke) URL.revokeObjectURL(src);
+        resolve(img);
+      };
+      img.onerror = () => {
+        if (revoke) URL.revokeObjectURL(src);
+        fail();
+      };
+      img.src = src;
+    };
+    try {
+      fromUrl(URL.createObjectURL(file), true);
+    } catch {
+      const reader = new FileReader();
+      reader.onload = () => fromUrl(String(reader.result || ""), false);
+      reader.onerror = fail;
+      reader.readAsDataURL(file);
+    }
+  });
+}
+
 function compressLogoFile(file) {
   return new Promise((resolve, reject) => {
-    if (!file || !String(file.type || "").startsWith("image/")) {
+    const name = String((file && file.name) || "").toLowerCase();
+    const type = String((file && file.type) || "").toLowerCase();
+    const looksImage = type.startsWith("image/") || /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/.test(name) || !type;
+    if (!file || !looksImage) {
       reject(new Error("PNG, JPG veya WEBP resim seçin."));
       return;
     }
-    if (file.size > 8 * 1024 * 1024) {
-      reject(new Error("Resim 8 MB’den küçük olmalı."));
+    if (file.size > 12 * 1024 * 1024) {
+      reject(new Error("Resim 12 MB’den küçük olmalı."));
       return;
     }
-    const img = new Image();
-    const url = URL.createObjectURL(file);
-    img.onload = () => {
-      URL.revokeObjectURL(url);
-      const max = 320;
+    loadImageFromFile(file).then((img) => {
+      const max = 192;
       let w = img.naturalWidth || img.width || 1;
       let h = img.naturalHeight || img.height || 1;
       const scale = Math.min(1, max / Math.max(w, h));
@@ -931,18 +1018,21 @@ function compressLogoFile(file) {
       c.width = w;
       c.height = h;
       const ctx = c.getContext("2d");
-      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(0, 0, w, h);
       ctx.drawImage(img, 0, 0, w, h);
-      let data = c.toDataURL("image/png");
-      if (data.length > 220000) data = c.toDataURL("image/jpeg", 0.72);
-      if (data.length > 220000) data = c.toDataURL("image/jpeg", 0.55);
+      let q = 0.72;
+      let data = c.toDataURL("image/jpeg", q);
+      while (data.length > 48000 && q > 0.4) {
+        q -= 0.1;
+        data = c.toDataURL("image/jpeg", q);
+      }
+      if (data.length > 72000) {
+        reject(new Error("Resim çok ağır, daha küçük bir kare deneyin."));
+        return;
+      }
       resolve(data);
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject(new Error("Resim okunamadı."));
-    };
-    img.src = url;
+    }).catch(() => reject(new Error("Resim okunamadı.")));
   });
 }
 
@@ -971,7 +1061,9 @@ function storeLogoState() {
   const mark = fromForm
     ? (($("pMark")?.value || "M").slice(0, 4) || "M")
     : String((session && session.logoMark) || "M").slice(0, 4);
-  const img = fromForm ? valOf("pLogoImage") : String((session && session.logoImage) || "");
+  const img = (session && session.id && readStoredLogo(session.id))
+    || (fromForm ? valOf("pLogoImage") : "")
+    || String((session && session.logoImage) || "");
   const style = parseLogoStyle(fromForm ? logoStyleFromToggles() : (session && session.logoStyle));
   return { bg, fg, mark, img, style };
 }
@@ -1009,30 +1101,40 @@ function logoPatchFromForm() {
     logoBg: normHexColor(snap.pLogoBg, "#3AF1D7"),
     logoFg: normHexColor(snap.pLogoFg, "#0B0F19"),
     logoStyle: snap.pLogoStyle || "bold",
-    logoImage: snap.pLogoImage || ""
+    logoImage: (session && session.id && readStoredLogo(session.id)) || snap.pLogoImage || ""
   };
 }
 
 async function persistProfilePatch(patch, okMsg) {
   if (!session || !patch) return;
   runtime.profiles = runtime.profiles || {};
-  const next = Object.assign({}, profileOf(session.id), patch, { updatedAt: new Date().toISOString() });
+  if (Object.prototype.hasOwnProperty.call(patch, "logoImage")) {
+    writeStoredLogo(session.id, patch.logoImage || "");
+  }
+  const next = Object.assign({}, profileOf(session.id), patch, {
+    updatedAt: new Date().toISOString(),
+    logoImage: readStoredLogo(session.id)
+  });
   runtime.profiles[session.id] = next;
   Object.assign(session, next);
   await persist(false, { pinBranch: true });
-  Object.assign(session, next);
+  Object.assign(session, next, { logoImage: readStoredLogo(session.id) });
   storeSession();
+  paintLogoPreview();
   if (okMsg && $("profMsg")) {
     $("profMsg").className = "ok";
     $("profMsg").textContent = okMsg;
   }
 }
 
-function setLocButtonLabel(pinned) {
-  const btn = $("btnUseMyLoc");
-  if (!btn) return;
-  btn.disabled = false;
-  btn.textContent = pinned ? "Yenile" : "📍 Konumumu Al";
+function resetLocButtons() {
+  const take = $("btnUseMyLoc");
+  if (take) {
+    take.disabled = false;
+    take.textContent = "📍 Konumumu Al";
+  }
+  const refresh = $("btnRefreshLoc");
+  if (refresh) refresh.disabled = false;
 }
 
 function captureProfileForm() {
@@ -1153,7 +1255,10 @@ function mergeProfilesSafe(target = {}, incoming = {}) {
     const merged = incTs >= curTs ? { ...cur, ...prof } : { ...prof, ...cur };
     if (cur.password && !merged.password) merged.password = cur.password;
     if (cur.email && !merged.email) merged.email = cur.email;
-    if (cur.logoImage && !merged.logoImage) merged.logoImage = cur.logoImage;
+    const keepImg = (s) => String(s || "").slice(0, 10) === "data:image";
+    if (keepImg(prof.logoImage)) merged.logoImage = prof.logoImage;
+    else if (keepImg(cur.logoImage)) merged.logoImage = cur.logoImage;
+    else if (keepImg(readStoredLogo(id))) merged.logoImage = readStoredLogo(id);
     if (curTs > incTs && cur.branchTitle) merged.branchTitle = cur.branchTitle;
     else if (incTs > curTs && prof.branchTitle) merged.branchTitle = prof.branchTitle;
     else if (cur.branchTitle && !merged.branchTitle) merged.branchTitle = cur.branchTitle;
@@ -1210,6 +1315,15 @@ function menusForPersist() {
 
 function applyStateRecord(key, payload) {
   if (!key || !payload) return false;
+  if (String(key).startsWith("logo:")) {
+    const id = String(key).slice(5);
+    const img = payload && payload.logoImage;
+    if (id && String(img || "").slice(0, 10) === "data:image") {
+      writeStoredLogo(id, img);
+      return true;
+    }
+    return false;
+  }
   if (key === "profiles") {
     runtime.profiles = mergeProfilesSafe(runtime.profiles, payload);
     if (session && session.id) syncSessionFromProfile(session.id);
@@ -1322,7 +1436,11 @@ async function fetchDirectSupabaseState() {
       }
     }
     if (gotState) {
-      localStorage.setItem("konumum.web.runtime", JSON.stringify(runtime));
+      hydrateLogosFromStorage();
+      try {
+        const slim = { ...runtime, profiles: stripLogoImages(runtime.profiles) };
+        localStorage.setItem("konumum.web.runtime", JSON.stringify(slim));
+      } catch { /* quota */ }
     }
     return gotState || merged.length > 0;
   } catch {
@@ -1367,6 +1485,7 @@ async function boot() {
     if (order.id) seenTickets.add(order.id);
   });
   stripDemoStores();
+  hydrateLogosFromStorage();
   applyAllStoredPins();
   await syncLocalAccountsToCloud();
   const saved = localStorage.getItem("konumum.web.session");
@@ -3135,7 +3254,8 @@ function renderProfile() {
         <div style="display:flex;gap:8px;align-items:center">
           <input id="pLat" type="number" step="0.00001" value="${esc(p.latitude ?? session.latitude ?? 41.3320)}" placeholder="41.3320" style="flex:1" />
           <input id="pLng" type="number" step="0.00001" value="${esc(p.longitude ?? session.longitude ?? 36.2730)}" placeholder="36.2730" style="flex:1" />
-          <button type="button" class="ghost" id="btnUseMyLoc" style="width:auto;margin:0;padding:0 12px;height:40px;font-size:12px;border-color:rgba(58,241,215,.6);color:#3AF1D7">${p.locationPinned ? "Yenile" : "📍 Konumumu Al"}</button>
+          <button type="button" class="ghost" id="btnUseMyLoc" style="width:auto;margin:0;padding:0 12px;height:40px;font-size:12px;border-color:rgba(58,241,215,.6);color:#3AF1D7">📍 Konumumu Al</button>
+          <button type="button" class="ghost loc-refresh-btn" id="btnRefreshLoc" title="Konumu yenile" aria-label="Konumu yenile">↻</button>
         </div>
       </div>
     </div>
@@ -3242,46 +3362,47 @@ function renderProfile() {
   };
   if ($("pOpenTime")) $("pOpenTime").onchange = syncHoursInputs;
   if ($("pCloseTime")) $("pCloseTime").onchange = syncHoursInputs;
-  if ($("btnUseMyLoc")) {
-    $("btnUseMyLoc").onclick = () => {
-      if (!navigator.geolocation) {
-        $("profMsg").className = "err";
-        $("profMsg").textContent = "Tarayıcınız konum özelliğini desteklemiyor.";
-        return;
-      }
-      const btn = $("btnUseMyLoc");
-      btn.disabled = true;
-      btn.textContent = "Alınıyor...";
-      navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          const lat = Number(pos.coords.latitude.toFixed(6));
-          const lng = Number(pos.coords.longitude.toFixed(6));
-          if ($("pLat")) $("pLat").value = String(lat);
-          if ($("pLng")) $("pLng").value = String(lng);
-          profileFormSnap = captureProfileForm();
-          try {
-            await persistProfilePatch(
-              { latitude: lat, longitude: lng, locationPinned: true },
-              "Konum kaydedildi."
-            );
-            setLocButtonLabel(true);
-          } catch {
-            setLocButtonLabel(Boolean(profileOf(session.id).locationPinned));
-            if ($("profMsg")) {
-              $("profMsg").className = "err";
-              $("profMsg").textContent = "Konum alınamadı, tekrar deneyin.";
-            }
+  const takeRestaurantGps = (fromRefresh) => {
+    if (!navigator.geolocation) {
+      $("profMsg").className = "err";
+      $("profMsg").textContent = "Tarayıcınız konum özelliğini desteklemiyor.";
+      return;
+    }
+    const take = $("btnUseMyLoc");
+    const refresh = $("btnRefreshLoc");
+    if (take) take.disabled = true;
+    if (refresh) refresh.disabled = true;
+    if (take) take.textContent = "Alınıyor...";
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        if ($("pLat")) $("pLat").value = String(lat);
+        if ($("pLng")) $("pLng").value = String(lng);
+        profileFormSnap = captureProfileForm();
+        try {
+          await persistProfilePatch(
+            { latitude: lat, longitude: lng, locationPinned: true },
+            fromRefresh ? "Konum yenilendi." : "Konum kaydedildi."
+          );
+        } catch {
+          if ($("profMsg")) {
+            $("profMsg").className = "err";
+            $("profMsg").textContent = "Konum alınamadı, tekrar deneyin.";
           }
-        },
-        () => {
-          setLocButtonLabel(Boolean(profileOf(session.id).locationPinned));
-          $("profMsg").className = "err";
-          $("profMsg").textContent = "Konum izni alınamadı. Tarayıcıdan konum izni verin veya koordinatı elle girin.";
-        },
-        { enableHighAccuracy: true, timeout: 12000 }
-      );
-    };
-  }
+        }
+        resetLocButtons();
+      },
+      () => {
+        resetLocButtons();
+        $("profMsg").className = "err";
+        $("profMsg").textContent = "Konum izni alınamadı. Tarayıcıdan konum izni verin veya koordinatı elle girin.";
+      },
+      { enableHighAccuracy: true, timeout: 12000 }
+    );
+  };
+  if ($("btnUseMyLoc")) $("btnUseMyLoc").onclick = () => takeRestaurantGps(false);
+  if ($("btnRefreshLoc")) $("btnRefreshLoc").onclick = () => takeRestaurantGps(true);
   if ($("pKeepAwake")) {
     $("pKeepAwake").onchange = () => setKeepAwake($("pKeepAwake").checked);
   }
@@ -3346,6 +3467,8 @@ function renderProfile() {
       try {
         const data = await compressLogoFile(file);
         if ($("pLogoImage")) $("pLogoImage").value = data;
+        if (session && session.id) writeStoredLogo(session.id, data);
+        paintLogoPreview();
         await saveLogoNow("Logo kaydedildi.");
       } catch (err) {
         if ($("profMsg")) {
@@ -3359,11 +3482,13 @@ function renderProfile() {
     $("btnClearLogo").onclick = async () => {
       if ($("pLogoImage")) $("pLogoImage").value = "";
       if ($("pLogoFile")) $("pLogoFile").value = "";
+      if (session && session.id) writeStoredLogo(session.id, "");
+      paintLogoPreview();
       await saveLogoNow("Logo resmi kaldırıldı.");
     };
   }
   if ($("pLogoImage")) {
-    $("pLogoImage").value = String(p.logoImage || session.logoImage || "");
+    $("pLogoImage").value = readStoredLogo(session && session.id) || String(p.logoImage || session.logoImage || "");
   }
   paintLogoPreview();
 }
@@ -3432,7 +3557,7 @@ async function saveProfile() {
     logoBg: normHexColor(snap.pLogoBg, "#3AF1D7"),
     logoFg: normHexColor(snap.pLogoFg, "#0B0F19"),
     logoStyle: snap.pLogoStyle || "bold",
-    logoImage: snap.pLogoImage || "",
+    logoImage: readStoredLogo(session.id) || snap.pLogoImage || stored.logoImage || "",
     latitude: Number.isFinite(latVal) ? latVal : (session.latitude ?? 41.3320),
     longitude: Number.isFinite(lngVal) ? lngVal : (session.longitude ?? 36.2730),
     locationPinned: Boolean(stored.locationPinned),
@@ -3778,10 +3903,20 @@ async function persist(replaceOrders = false, opts = {}) {
     });
   }
   runtime.profiles = profilesPayload;
-  localStorage.setItem("konumum.web.runtime", JSON.stringify(runtime));
+  Object.keys(runtime.profiles || {}).forEach((id) => {
+    const img = readStoredLogo(id) || runtime.profiles[id].logoImage;
+    if (img && String(img).slice(0, 10) === "data:image") {
+      writeStoredLogo(id, img);
+      runtime.profiles[id].logoImage = img;
+    }
+  });
+  const slimProfiles = stripLogoImages(profilesPayload);
+  try {
+    localStorage.setItem("konumum.web.runtime", JSON.stringify({ ...runtime, profiles: slimProfiles }));
+  } catch { /* quota */ }
   const nowIso = new Date().toISOString();
   const accountRows = [];
-  Object.entries(profilesPayload).forEach(([id, prof]) => {
+  Object.entries(slimProfiles).forEach(([id, prof]) => {
     if (prof && prof.email && prof.password) {
       const payload = { ...prof, id };
       accountRows.push({
@@ -3798,14 +3933,22 @@ async function persist(replaceOrders = false, opts = {}) {
       }
     }
   });
+  const logoRows = [];
+  Object.keys(runtime.profiles || {}).forEach((id) => {
+    const img = readStoredLogo(id);
+    if (img) {
+      logoRows.push({ key: "logo:" + id, payload: { logoImage: img }, updated_at: nowIso });
+    }
+  });
   const menusPayload = menusForPersist();
   const rows = [
     ...(Object.keys(menusPayload).length ? [{ key: "menus", payload: menusPayload, updated_at: nowIso }] : []),
     { key: "menuExtras", payload: runtime.menuExtras || {}, updated_at: nowIso },
-    { key: "profiles", payload: profilesPayload, updated_at: nowIso },
+    { key: "profiles", payload: slimProfiles, updated_at: nowIso },
     { key: "campaigns", payload: runtime.campaigns || [], updated_at: nowIso },
     { key: "supportTickets", payload: runtime.supportTickets || [], updated_at: nowIso },
-    ...accountRows
+    ...accountRows,
+    ...logoRows
   ];
   const orderStateRows = rows.map((r) => ({
     id: "__state_" + r.key,
