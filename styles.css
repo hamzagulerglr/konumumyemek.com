@@ -135,8 +135,6 @@ h1 {
 }
 .bar-brand h1 {
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .bar #who {
   white-space: nowrap;
