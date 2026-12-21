@@ -812,7 +812,43 @@ function profileUpdatedAtMs(prof) {
 }
 
 let lastSavedBranch = null;
-let profileDraft = {};
+let profileDraft = { branchTitle: "", dirty: false };
+
+function storedBranchName() {
+  if (!session) return "";
+  return String(
+    (runtime.profiles && runtime.profiles[session.id] && runtime.profiles[session.id].branchTitle) ||
+    session.branchTitle ||
+    ""
+  ).trim();
+}
+
+function rememberTypedBranch(raw, source) {
+  const v = String(raw || "");
+  const trimmed = v.trim();
+  const stored = storedBranchName();
+  if (
+    profileDraft.dirty &&
+    profileDraft.branchTitle &&
+    profileDraft.branchTitle.trim() !== stored &&
+    trimmed === stored
+  ) {
+    return;
+  }
+  if (source === "revert") return;
+  profileDraft.branchTitle = v;
+  if (trimmed) profileDraft.dirty = true;
+}
+
+document.addEventListener("input", (e) => {
+  if (e.target && e.target.id === "pBranch") rememberTypedBranch(e.target.value, "input");
+}, true);
+document.addEventListener("pointerdown", (e) => {
+  const t = e.target;
+  if (!t || !t.closest || !t.closest("#saveProf")) return;
+  const el = document.getElementById("pBranch");
+  if (el) rememberTypedBranch(el.value, "save");
+}, true);
 
 function pinLastSavedBranch(id, merged) {
   if (!lastSavedBranch || lastSavedBranch.id !== id || !lastSavedBranch.branchTitle) return merged;
@@ -2798,7 +2834,7 @@ function renderProfile() {
     </div>
     <div class="grid2">
       <div><label>RESMİ TİCARİ UNVAN (FATURA / HAKEDİŞ)</label><input id="pTitle" value="${esc(p.officialTitle || "")}" placeholder="Örn: Lezzet Gıda İşletmeleri A.Ş." /></div>
-      <div><label>ŞUBE ADI</label><input id="pBranch" value="${esc(p.branchTitle || "")}" /></div>
+      <div><label>ŞUBE ADI</label><input id="pBranch" name="pBranch" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(p.branchTitle || "")}" /></div>
       <div><label>VERGİ DAİRESİ</label><input id="pTaxOffice" value="${esc(p.taxOffice || "")}" placeholder="Örn: 19 Mayıs V.D. / Gaziler V.D." /></div>
       <div><label>VERGİ KİMLİK NO (VKN 10 / TCKN 11 HANE)</label><input id="pTax" maxlength="11" inputmode="numeric" value="${esc(p.taxNumber || "")}" placeholder="10 haneli VKN veya 11 haneli TCKN" /></div>
       <div style="grid-column:1 / -1"><label>HAKEDİŞ BANKA IBAN (TR · 26 KARAKTER)</label><input id="pIban" maxlength="32" value="${esc(formatTrIban(p.iban || ""))}" placeholder="TR00 0000 0000 0000 0000 0000 00" style="font-family:ui-monospace,Menlo,monospace;letter-spacing:.6px" /></div>
@@ -2864,17 +2900,6 @@ function renderProfile() {
     </div>
   </div>`;
   $("saveProf").onclick = saveProfile;
-  if ($("pBranch")) {
-    $("pBranch").oninput = () => {
-      profileDraft.branchTitle = String($("pBranch").value || "");
-    };
-    profileDraft.branchTitle = String($("pBranch").value || "");
-  }
-  if ($("saveProf")) {
-    $("saveProf").onmousedown = () => {
-      if ($("pBranch")) profileDraft.branchTitle = String($("pBranch").value || "");
-    };
-  }
   if ($("pIban")) {
     $("pIban").oninput = (e) => {
       e.target.value = formatTrIban(e.target.value);
@@ -2959,11 +2984,15 @@ function renderProfile() {
 }
 
 function readPBranchTitle() {
-  const fromInput = String(($("pBranch") && $("pBranch").value) || "").trim();
   const fromDraft = String(profileDraft.branchTitle || "").trim();
-  const storedName = String((runtime.profiles && session && runtime.profiles[session.id] && runtime.profiles[session.id].branchTitle) || (session && session.branchTitle) || "").trim();
+  const fromInput = String(($("pBranch") && $("pBranch").value) || "").trim();
+  const storedName = storedBranchName();
+  const fromTitle = String(($("pTitle") && $("pTitle").value) || "").trim();
+  if (profileDraft.dirty && fromDraft) return fromDraft;
   if (fromInput && fromInput !== storedName) return fromInput;
-  if (fromDraft && fromDraft !== storedName) return fromDraft;
+  if (fromTitle && fromTitle !== storedName && fromTitle !== String((runtime.profiles && session && runtime.profiles[session.id] && runtime.profiles[session.id].officialTitle) || session.officialTitle || "").trim()) {
+    return fromTitle;
+  }
   return fromInput || fromDraft;
 }
 
@@ -2977,6 +3006,7 @@ function applySavedBranchTitle(id, savedName, extra = {}) {
   if (session && session.id === id) session.branchTitle = savedName;
   lastSavedBranch = { id, branchTitle: savedName, at: extra.updatedAt || new Date().toISOString() };
   profileDraft.branchTitle = savedName;
+  profileDraft.dirty = false;
 }
 
 async function saveProfile() {
