@@ -965,10 +965,12 @@ function stripLogoImages(profiles) {
   Object.entries(profiles || {}).forEach(([id, prof]) => {
     if (!prof || typeof prof !== "object") return;
     const copy = { ...prof };
-    if (copy.logoImage && String(copy.logoImage).slice(0, 10) === "data:image") {
+    const img = readStoredLogo(id) || copy.logoImage;
+    if (String(img || "").slice(0, 10) === "data:image") {
+      copy.logoImage = img;
       copy.hasLogo = true;
-      delete copy.logoImage;
     }
+    if (copy.logoStyle == null) copy.logoStyle = "bold";
     out[id] = copy;
   });
   return out;
