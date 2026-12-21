@@ -285,11 +285,22 @@ body.desk .wrap {
   flex-wrap: wrap;
 }
 .logo-file-row input[type="file"] {
-  flex: 1;
-  min-width: 180px;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+}
+.logo-upload-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  margin: 0;
+  padding: 0 14px;
   height: 40px;
-  padding: 6px 8px;
-  font-size: 13px;
+  cursor: pointer;
 }
 .logo-color-row {
   display: flex;

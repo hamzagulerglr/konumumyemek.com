@@ -968,32 +968,6 @@ function stripLogoImages(profiles) {
   return out;
 }
 
-function loadImageFromFile(file) {
-  return new Promise((resolve, reject) => {
-    const fail = () => reject(new Error("Resim okunamadı."));
-    const fromUrl = (src, revoke) => {
-      const img = new Image();
-      img.onload = () => {
-        if (revoke) URL.revokeObjectURL(src);
-        resolve(img);
-      };
-      img.onerror = () => {
-        if (revoke) URL.revokeObjectURL(src);
-        fail();
-      };
-      img.src = src;
-    };
-    try {
-      fromUrl(URL.createObjectURL(file), true);
-    } catch {
-      const reader = new FileReader();
-      reader.onload = () => fromUrl(String(reader.result || ""), false);
-      reader.onerror = fail;
-      reader.readAsDataURL(file);
-    }
-  });
-}
-
 function compressLogoFile(file) {
   return new Promise((resolve, reject) => {
     const name = String((file && file.name) || "").toLowerCase();
@@ -1007,33 +981,91 @@ function compressLogoFile(file) {
       reject(new Error("Resim 12 MB’den küçük olmalı."));
       return;
     }
-    loadImageFromFile(file).then((img) => {
-      const max = 192;
-      let w = img.naturalWidth || img.width || 1;
-      let h = img.naturalHeight || img.height || 1;
-      const scale = Math.min(1, max / Math.max(w, h));
-      w = Math.max(1, Math.round(w * scale));
-      h = Math.max(1, Math.round(h * scale));
-      const c = document.createElement("canvas");
-      c.width = w;
-      c.height = h;
-      const ctx = c.getContext("2d");
-      ctx.fillStyle = "#FFFFFF";
-      ctx.fillRect(0, 0, w, h);
-      ctx.drawImage(img, 0, 0, w, h);
-      let q = 0.72;
-      let data = c.toDataURL("image/jpeg", q);
-      while (data.length > 48000 && q > 0.4) {
-        q -= 0.1;
-        data = c.toDataURL("image/jpeg", q);
-      }
-      if (data.length > 72000) {
-        reject(new Error("Resim çok ağır, daha küçük bir kare deneyin."));
-        return;
-      }
-      resolve(data);
-    }).catch(() => reject(new Error("Resim okunamadı.")));
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Resim okunamadı."));
+    reader.onload = () => {
+      const raw = String(reader.result || "");
+      const finish = (data) => {
+        if (!data || data.slice(0, 10) !== "data:image") {
+          reject(new Error("Resim okunamadı."));
+          return;
+        }
+        resolve(data);
+      };
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const max = 160;
+          let w = img.naturalWidth || img.width || 1;
+          let h = img.naturalHeight || img.height || 1;
+          const scale = Math.min(1, max / Math.max(w, h));
+          w = Math.max(1, Math.round(w * scale));
+          h = Math.max(1, Math.round(h * scale));
+          const c = document.createElement("canvas");
+          c.width = w;
+          c.height = h;
+          const ctx = c.getContext("2d");
+          ctx.fillStyle = "#FFFFFF";
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          let q = 0.7;
+          let data = c.toDataURL("image/jpeg", q);
+          while (data.length > 36000 && q > 0.35) {
+            q -= 0.1;
+            data = c.toDataURL("image/jpeg", q);
+          }
+          if (data.length <= 80000) finish(data);
+          else if (raw.length <= 80000) finish(raw);
+          else reject(new Error("Resim çok ağır, daha küçük bir kare deneyin."));
+        } catch {
+          if (raw.slice(0, 10) === "data:image" && raw.length <= 80000) finish(raw);
+          else reject(new Error("Resim işlenemedi."));
+        }
+      };
+      img.onerror = () => {
+        if (raw.slice(0, 10) === "data:image" && raw.length <= 80000) finish(raw);
+        else reject(new Error("Resim okunamadı."));
+      };
+      img.src = raw;
+    };
+    reader.readAsDataURL(file);
   });
+}
+
+async function persistLogoCloud(id) {
+  const img = readStoredLogo(id);
+  if (!id || !img) return false;
+  const row = { key: "logo:" + id, payload: { logoImage: img }, updated_at: new Date().toISOString() };
+  try {
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/restaurant_state?on_conflict=key`, {
+      method: "POST",
+      headers: supabaseHeaders("resolution=merge-duplicates,return=minimal"),
+      body: JSON.stringify([row])
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function pullStoreLogo(id) {
+  if (!id) return "";
+  const local = readStoredLogo(id);
+  if (local) return local;
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/restaurant_state?key=eq.${encodeURIComponent("logo:" + id)}&select=payload`,
+      { headers: supabaseHeaders(), cache: "no-store" }
+    );
+    if (!res.ok) return "";
+    const rows = await res.json();
+    const img = rows && rows[0] && rows[0].payload && rows[0].payload.logoImage;
+    if (String(img || "").slice(0, 10) === "data:image") {
+      writeStoredLogo(id, img);
+      return img;
+    }
+  } catch { /* ignore */ }
+  return "";
 }
 
 function parseLogoStyle(v) {
@@ -1279,6 +1311,11 @@ function syncSessionFromProfile(id) {
     authToken: session.authToken || prof.password || session.password
   };
   Object.assign(session, prof, keep);
+  const img = readStoredLogo(id);
+  if (img) {
+    session.logoImage = img;
+    if (runtime.profiles[id]) runtime.profiles[id].logoImage = img;
+  }
   stampPinnedBranch();
 }
 
@@ -1992,6 +2029,7 @@ function enter(persistSession, user = session) {
   $("app").classList.remove("hidden");
   paintShell();
   applyAllStoredPins();
+  pullStoreLogo(session.id).then(() => updateHeaderWho());
   updateHeaderWho();
   connectRealtime();
   showTab(session.superAdmin ? "hq" : (!canKitchen() ? "orders" : "home"));
@@ -3268,7 +3306,9 @@ function renderProfile() {
           <label>LOGO RESMİ (SOLDAKİ KAREYE GELİR)</label>
           <input type="hidden" id="pLogoImage" value="" />
           <div class="logo-file-row">
-            <input type="file" id="pLogoFile" accept="image/png,image/jpeg,image/webp,image/gif" />
+            <label class="ghost logo-upload-btn">Resim Yükle
+              <input type="file" id="pLogoFile" accept="image/*" />
+            </label>
             <button type="button" class="ghost" id="btnClearLogo" style="width:auto;margin:0;padding:0 12px;height:40px">Resmi Kaldır</button>
           </div>
         </div>
@@ -3469,7 +3509,8 @@ function renderProfile() {
         if ($("pLogoImage")) $("pLogoImage").value = data;
         if (session && session.id) writeStoredLogo(session.id, data);
         paintLogoPreview();
-        await saveLogoNow("Logo kaydedildi.");
+        const cloudOk = session && session.id ? await persistLogoCloud(session.id) : false;
+        await saveLogoNow(cloudOk ? "Logo kaydedildi." : "Logo bu cihazda kaydedildi.");
       } catch (err) {
         if ($("profMsg")) {
           $("profMsg").className = "err";
@@ -3491,6 +3532,13 @@ function renderProfile() {
     $("pLogoImage").value = readStoredLogo(session && session.id) || String(p.logoImage || session.logoImage || "");
   }
   paintLogoPreview();
+  if (session && session.id) {
+    pullStoreLogo(session.id).then((img) => {
+      if (!img) return;
+      if ($("pLogoImage")) $("pLogoImage").value = img;
+      paintLogoPreview();
+    });
+  }
 }
 
 function applySavedBranchTitle(id, savedName, extra = {}) {
@@ -3557,15 +3605,20 @@ async function saveProfile() {
     logoBg: normHexColor(snap.pLogoBg, "#3AF1D7"),
     logoFg: normHexColor(snap.pLogoFg, "#0B0F19"),
     logoStyle: snap.pLogoStyle || "bold",
-    logoImage: readStoredLogo(session.id) || snap.pLogoImage || stored.logoImage || "",
+    hasLogo: Boolean(readStoredLogo(session.id) || snap.pLogoImage || stored.logoImage),
     latitude: Number.isFinite(latVal) ? latVal : (session.latitude ?? 41.3320),
     longitude: Number.isFinite(lngVal) ? lngVal : (session.longitude ?? 36.2730),
     locationPinned: Boolean(stored.locationPinned),
     kdsKeepAwake: snap.pKeepAwake,
     updatedAt: new Date().toISOString()
   };
+  const keepImg = readStoredLogo(session.id) || snap.pLogoImage || stored.logoImage || "";
+  if (keepImg) {
+    next.logoImage = keepImg;
+    writeStoredLogo(session.id, keepImg);
+  }
   applySavedBranchTitle(session.id, savedName, next);
-  Object.assign(session, next, { branchTitle: savedName, brandName: savedName });
+  Object.assign(session, next, { branchTitle: savedName, brandName: savedName, logoImage: keepImg || session.logoImage });
   keepAwake = next.kdsKeepAwake !== false;
   localStorage.setItem("konumum.web.keepAwake", keepAwake ? "1" : "0");
   updateHeaderWho();
@@ -3575,11 +3628,12 @@ async function saveProfile() {
     profileSaveBusy = false;
   }
   applySavedBranchTitle(session.id, savedName, next);
-  Object.assign(session, next, { branchTitle: savedName, brandName: savedName });
+  Object.assign(session, next, { branchTitle: savedName, brandName: savedName, logoImage: readStoredLogo(session.id) || keepImg });
   stampPinnedBranch();
   storeSession();
   updateHeaderWho();
   applyKeepAwake();
+  await persistLogoCloud(session.id);
   flashSaveOk("Kaydedildi · " + savedName);
   showTab(canKitchen() ? "home" : "orders");
 }
@@ -3933,13 +3987,6 @@ async function persist(replaceOrders = false, opts = {}) {
       }
     }
   });
-  const logoRows = [];
-  Object.keys(runtime.profiles || {}).forEach((id) => {
-    const img = readStoredLogo(id);
-    if (img) {
-      logoRows.push({ key: "logo:" + id, payload: { logoImage: img }, updated_at: nowIso });
-    }
-  });
   const menusPayload = menusForPersist();
   const rows = [
     ...(Object.keys(menusPayload).length ? [{ key: "menus", payload: menusPayload, updated_at: nowIso }] : []),
@@ -3947,8 +3994,7 @@ async function persist(replaceOrders = false, opts = {}) {
     { key: "profiles", payload: slimProfiles, updated_at: nowIso },
     { key: "campaigns", payload: runtime.campaigns || [], updated_at: nowIso },
     { key: "supportTickets", payload: runtime.supportTickets || [], updated_at: nowIso },
-    ...accountRows,
-    ...logoRows
+    ...accountRows
   ];
   const orderStateRows = rows.map((r) => ({
     id: "__state_" + r.key,
@@ -4000,6 +4046,11 @@ async function persist(replaceOrders = false, opts = {}) {
         })
       });
     } catch { /* static */ }
+  }
+  const logoIds = new Set(Object.keys(liveLogoById || {}));
+  Object.keys(runtime.profiles || {}).forEach((id) => logoIds.add(id));
+  for (const id of logoIds) {
+    if (readStoredLogo(id)) await persistLogoCloud(id);
   }
 }
 
