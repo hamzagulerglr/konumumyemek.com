@@ -180,6 +180,13 @@ h1 {
   flex-shrink: 0;
   margin-left: auto;
 }
+.tabs-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
 .tabs button[data-tab="hq"],
 .tabs .hq-tab-slot {
   min-width: 108px;

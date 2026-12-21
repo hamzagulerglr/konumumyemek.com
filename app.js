@@ -13,7 +13,7 @@ const SUPABASE_URL = window.KONUMUM_SUPABASE_URL || `https://${SUPABASE_PROJECT_
 const SUPABASE_ANON_KEY = window.KONUMUM_SUPABASE_ANON_KEY || "sb_publishable_Xh8V52jmvs1JFpKX7v8SuA_SFk1DA0Z";
 const SUPABASE_SERVICE_ROLE_KEY = window.KONUMUM_SUPABASE_SERVICE_ROLE_KEY || "";
 const SUPABASE_ACTIVE_KEY = SUPABASE_ANON_KEY || SUPABASE_SERVICE_ROLE_KEY;
-const KONUMUM_JS_BUILD = "20261221-yonetimtab";
+const KONUMUM_JS_BUILD = "20261221-hqtabs";
 /* capturePBranchFirst */
 
 let sbClient = null;
@@ -2057,8 +2057,8 @@ function renderTabs() {
     const ico = id === "home" ? `<span class="ico">🍳</span>` : "";
     const on = id === tab;
     return `<button type="button" data-tab="${id}" class="${on ? "on" : ""}">${ico}${title}</button>`;
-  }).join("") + hqSlot + `
-    <button class="logout on" id="logout" type="button" style="color:#FF4272;border-color:rgba(255,66,114,.95);background:rgba(255,66,114,.14);font-weight:800">Çıkış</button>
+  }).join("") + `
+    <span class="tabs-end">${hqSlot}<button class="logout on" id="logout" type="button" style="color:#FF4272;border-color:rgba(255,66,114,.95);background:rgba(255,66,114,.14);font-weight:800">Çıkış</button></span>
   `;
   [...$("tabs").querySelectorAll("button[data-tab]")].forEach((btn) => {
     btn.onclick = () => showTab(btn.dataset.tab);
