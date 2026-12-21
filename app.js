@@ -811,6 +811,17 @@ function profileUpdatedAtMs(prof) {
   return Number.isFinite(t) ? t : 0;
 }
 
+let lastSavedBranch = null;
+let profileDraft = {};
+
+function pinLastSavedBranch(id, merged) {
+  if (!lastSavedBranch || lastSavedBranch.id !== id || !lastSavedBranch.branchTitle) return merged;
+  const pinTs = Date.parse(lastSavedBranch.at || "") || 0;
+  const mergedTs = profileUpdatedAtMs(merged);
+  if (pinTs >= mergedTs) merged.branchTitle = lastSavedBranch.branchTitle;
+  return merged;
+}
+
 function mergeProfilesSafe(target = {}, incoming = {}) {
   const out = { ...target };
   Object.entries(incoming || {}).forEach(([id, prof]) => {
@@ -821,8 +832,10 @@ function mergeProfilesSafe(target = {}, incoming = {}) {
     const merged = incTs >= curTs ? { ...cur, ...prof } : { ...prof, ...cur };
     if (cur.password && !merged.password) merged.password = cur.password;
     if (cur.email && !merged.email) merged.email = cur.email;
-    if (cur.branchTitle && !merged.branchTitle) merged.branchTitle = cur.branchTitle;
-    out[id] = merged;
+    if (curTs > incTs && cur.branchTitle) merged.branchTitle = cur.branchTitle;
+    else if (incTs > curTs && prof.branchTitle) merged.branchTitle = prof.branchTitle;
+    else if (cur.branchTitle && !merged.branchTitle) merged.branchTitle = cur.branchTitle;
+    out[id] = pinLastSavedBranch(id, merged);
   });
   return out;
 }
@@ -839,6 +852,12 @@ function syncSessionFromProfile(id) {
     authToken: session.authToken || prof.password || session.password
   };
   Object.assign(session, prof, keep);
+  if (lastSavedBranch && lastSavedBranch.id === id && lastSavedBranch.branchTitle) {
+    session.branchTitle = lastSavedBranch.branchTitle;
+    if (runtime.profiles && runtime.profiles[id]) {
+      runtime.profiles[id].branchTitle = lastSavedBranch.branchTitle;
+    }
+  }
 }
 
 function supabaseHeaders(prefer) {
@@ -1290,7 +1309,13 @@ function updateHeaderWho() {
   const statusBadge = st.effectiveOpen
     ? `<span style="color:#38F27A;font-weight:800">● AÇIK (${esc(st.hours)})</span>`
     : `<span style="color:#FF4272;font-weight:800">● KAPALI (${st.open ? `Mesai Dışı · ${esc(st.hours)}` : `Manuel Kapalı · ${esc(st.hours)}`})</span>`;
-  $("who").innerHTML = `${esc(session.branchTitle)} · ${esc(roleLabel)} · ${statusBadge}`;
+  const whoName = String(
+    (lastSavedBranch && lastSavedBranch.id === session.id && lastSavedBranch.branchTitle) ||
+    (runtime.profiles && runtime.profiles[session.id] && runtime.profiles[session.id].branchTitle) ||
+    session.branchTitle ||
+    ""
+  ).trim();
+  $("who").innerHTML = `${esc(whoName)} · ${esc(roleLabel)} · ${statusBadge}`;
 }
 
 $("login").onclick = tryLogin;
@@ -1670,7 +1695,6 @@ function applyCloudEvent(event) {
   if (tab === "liveMenu") renderLiveMenu();
   if (tab === "campaigns") renderCampaigns();
   if (tab === "reports") renderReports();
-  if (tab === "profile") renderProfile();
 }
 
 function connectRealtime() {
@@ -2840,6 +2864,17 @@ function renderProfile() {
     </div>
   </div>`;
   $("saveProf").onclick = saveProfile;
+  if ($("pBranch")) {
+    $("pBranch").oninput = () => {
+      profileDraft.branchTitle = String($("pBranch").value || "");
+    };
+    profileDraft.branchTitle = String($("pBranch").value || "");
+  }
+  if ($("saveProf")) {
+    $("saveProf").onmousedown = () => {
+      if ($("pBranch")) profileDraft.branchTitle = String($("pBranch").value || "");
+    };
+  }
   if ($("pIban")) {
     $("pIban").oninput = (e) => {
       e.target.value = formatTrIban(e.target.value);
@@ -2923,7 +2958,36 @@ function renderProfile() {
   });
 }
 
+function readPBranchTitle() {
+  const fromInput = String(($("pBranch") && $("pBranch").value) || "").trim();
+  const fromDraft = String(profileDraft.branchTitle || "").trim();
+  const storedName = String((runtime.profiles && session && runtime.profiles[session.id] && runtime.profiles[session.id].branchTitle) || (session && session.branchTitle) || "").trim();
+  if (fromInput && fromInput !== storedName) return fromInput;
+  if (fromDraft && fromDraft !== storedName) return fromDraft;
+  return fromInput || fromDraft;
+}
+
+function applySavedBranchTitle(id, savedName, extra = {}) {
+  if (!id || !savedName) return;
+  runtime.profiles = runtime.profiles || {};
+  runtime.profiles[id] = Object.assign({}, runtime.profiles[id] || {}, extra, {
+    id,
+    branchTitle: savedName
+  });
+  if (session && session.id === id) session.branchTitle = savedName;
+  lastSavedBranch = { id, branchTitle: savedName, at: extra.updatedAt || new Date().toISOString() };
+  profileDraft.branchTitle = savedName;
+}
+
 async function saveProfile() {
+  const savedName = readPBranchTitle();
+  if (!savedName) {
+    if ($("profMsg")) {
+      $("profMsg").className = "err";
+      $("profMsg").textContent = "Şube adı boş olamaz.";
+    }
+    return;
+  }
   const latVal = parseFloat($("pLat")?.value);
   const lngVal = parseFloat($("pLng")?.value);
   const taxOfficeVal = String($("pTaxOffice")?.value || "").trim();
@@ -2946,15 +3010,9 @@ async function saveProfile() {
     $("profMsg").textContent = "Lütfen TR ile başlayan 26 haneli geçerli bir IBAN girin.";
     return;
   }
-  const branchTitle = String($("pBranch")?.value || "").trim();
-  if (!branchTitle) {
-    $("profMsg").className = "err";
-    $("profMsg").textContent = "Şube adı boş olamaz.";
-    return;
-  }
   const next = {
-    officialTitle: String($("pTitle")?.value || "").trim() || branchTitle,
-    branchTitle,
+    officialTitle: String($("pTitle")?.value || "").trim() || savedName,
+    branchTitle: savedName,
     email: String($("pEmail")?.value || "").trim(),
     password: $("pPass")?.value,
     phone: String($("pPhone")?.value || "").trim(),
@@ -2972,16 +3030,17 @@ async function saveProfile() {
     kdsKeepAwake: $("pKeepAwake") ? Boolean($("pKeepAwake").checked) : desiredKeepAwake(),
     updatedAt: new Date().toISOString()
   };
-  runtime.profiles = runtime.profiles || {};
-  runtime.profiles[session.id] = Object.assign({}, runtime.profiles[session.id] || session, next, { id: session.id });
-  Object.assign(session, next);
+  applySavedBranchTitle(session.id, savedName, next);
+  Object.assign(session, next, { branchTitle: savedName });
   keepAwake = next.kdsKeepAwake !== false;
   localStorage.setItem("konumum.web.keepAwake", keepAwake ? "1" : "0");
   await persist();
+  applySavedBranchTitle(session.id, savedName, next);
+  Object.assign(session, next, { branchTitle: savedName });
   storeSession();
   updateHeaderWho();
   applyKeepAwake();
-  flashSaveOk("Kaydedildi · " + branchTitle);
+  flashSaveOk("Kaydedildi · " + savedName);
   showTab(canKitchen() ? "home" : "orders");
 }
 
