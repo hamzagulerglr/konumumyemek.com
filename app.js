@@ -908,6 +908,7 @@ function normHexColor(v, fallback) {
 }
 
 const liveLogoById = {};
+const logoClearedIds = {};
 
 function logoStoreKey(id) {
   return "konumum.web.logo." + String(id || "");
@@ -931,14 +932,19 @@ function writeStoredLogo(id, data) {
   if (!id) return;
   const img = String(data || "");
   if (img.slice(0, 10) === "data:image") {
+    delete logoClearedIds[id];
     liveLogoById[id] = img;
     try { localStorage.setItem(logoStoreKey(id), img); } catch { /* quota */ }
     if (runtime.profiles && runtime.profiles[id]) runtime.profiles[id].logoImage = img;
     if (session && session.id === id) session.logoImage = img;
   } else {
+    logoClearedIds[id] = true;
     delete liveLogoById[id];
     try { localStorage.removeItem(logoStoreKey(id)); } catch { /* ignore */ }
-    if (runtime.profiles && runtime.profiles[id]) runtime.profiles[id].logoImage = "";
+    if (runtime.profiles && runtime.profiles[id]) {
+      runtime.profiles[id].logoImage = "";
+      runtime.profiles[id].hasLogo = false;
+    }
     if (session && session.id === id) session.logoImage = "";
   }
 }
@@ -1033,10 +1039,17 @@ function compressLogoFile(file) {
 }
 
 async function persistLogoCloud(id) {
+  if (!id) return false;
   const img = readStoredLogo(id);
-  if (!id || !img) return false;
-  const row = { key: "logo:" + id, payload: { logoImage: img }, updated_at: new Date().toISOString() };
   try {
+    if (!img || logoClearedIds[id]) {
+      await fetch(`${SUPABASE_URL}/rest/v1/restaurant_state?key=eq.${encodeURIComponent("logo:" + id)}`, {
+        method: "DELETE",
+        headers: supabaseHeaders("return=minimal")
+      });
+      return true;
+    }
+    const row = { key: "logo:" + id, payload: { logoImage: img }, updated_at: new Date().toISOString() };
     const res = await fetch(`${SUPABASE_URL}/rest/v1/restaurant_state?on_conflict=key`, {
       method: "POST",
       headers: supabaseHeaders("resolution=merge-duplicates,return=minimal"),
@@ -1049,7 +1062,7 @@ async function persistLogoCloud(id) {
 }
 
 async function pullStoreLogo(id) {
-  if (!id) return "";
+  if (!id || logoClearedIds[id]) return "";
   const local = readStoredLogo(id);
   if (local) return local;
   try {
@@ -1093,9 +1106,11 @@ function storeLogoState() {
   const mark = fromForm
     ? (($("pMark")?.value || "M").slice(0, 4) || "M")
     : String((session && session.logoMark) || "M").slice(0, 4);
-  const img = (session && session.id && readStoredLogo(session.id))
-    || (fromForm ? valOf("pLogoImage") : "")
-    || String((session && session.logoImage) || "");
+  const img = (session && session.id && logoClearedIds[session.id])
+    ? ""
+    : ((session && session.id && readStoredLogo(session.id))
+      || (fromForm ? valOf("pLogoImage") : "")
+      || String((session && session.logoImage) || ""));
   const style = parseLogoStyle(fromForm ? logoStyleFromToggles() : (session && session.logoStyle));
   return { bg, fg, mark, img, style };
 }
@@ -1132,7 +1147,9 @@ function logoPatchFromForm() {
     logoBg: normHexColor(snap.pLogoBg, "#3AF1D7"),
     logoFg: normHexColor(snap.pLogoFg, "#0B0F19"),
     logoStyle: snap.pLogoStyle || "bold",
-    logoImage: (session && session.id && readStoredLogo(session.id)) || snap.pLogoImage || ""
+    logoImage: (session && session.id && logoClearedIds[session.id])
+      ? ""
+      : ((session && session.id && readStoredLogo(session.id)) || snap.pLogoImage || "")
   };
 }
 
@@ -1287,7 +1304,8 @@ function mergeProfilesSafe(target = {}, incoming = {}) {
     if (cur.password && !merged.password) merged.password = cur.password;
     if (cur.email && !merged.email) merged.email = cur.email;
     const keepImg = (s) => String(s || "").slice(0, 10) === "data:image";
-    if (keepImg(prof.logoImage)) merged.logoImage = prof.logoImage;
+    if (logoClearedIds[id]) merged.logoImage = "";
+    else if (keepImg(prof.logoImage)) merged.logoImage = prof.logoImage;
     else if (keepImg(cur.logoImage)) merged.logoImage = cur.logoImage;
     else if (keepImg(readStoredLogo(id))) merged.logoImage = readStoredLogo(id);
     if (curTs > incTs && cur.branchTitle) merged.branchTitle = cur.branchTitle;
@@ -3519,6 +3537,7 @@ function renderProfile() {
       if ($("pLogoFile")) $("pLogoFile").value = "";
       if (session && session.id) writeStoredLogo(session.id, "");
       paintLogoPreview();
+      if (session && session.id) await persistLogoCloud(session.id);
       await saveLogoNow("Logo resmi kaldırıldı.");
     };
   }
@@ -3526,9 +3545,9 @@ function renderProfile() {
     $("pLogoImage").value = readStoredLogo(session && session.id) || String(p.logoImage || session.logoImage || "");
   }
   paintLogoPreview();
-  if (session && session.id) {
+  if (session && session.id && !logoClearedIds[session.id]) {
     pullStoreLogo(session.id).then((img) => {
-      if (!img) return;
+      if (!img || logoClearedIds[session.id]) return;
       if ($("pLogoImage")) $("pLogoImage").value = img;
       paintLogoPreview();
     });
@@ -3606,7 +3625,9 @@ async function saveProfile() {
     kdsKeepAwake: snap.pKeepAwake,
     updatedAt: new Date().toISOString()
   };
-  const keepImg = readStoredLogo(session.id) || snap.pLogoImage || stored.logoImage || "";
+  const keepImg = logoClearedIds[session.id]
+    ? ""
+    : (readStoredLogo(session.id) || snap.pLogoImage || stored.logoImage || "");
   if (keepImg) {
     next.logoImage = keepImg;
     writeStoredLogo(session.id, keepImg);
@@ -3952,6 +3973,11 @@ async function persist(replaceOrders = false, opts = {}) {
   }
   runtime.profiles = profilesPayload;
   Object.keys(runtime.profiles || {}).forEach((id) => {
+    if (logoClearedIds[id]) {
+      runtime.profiles[id].logoImage = "";
+      runtime.profiles[id].hasLogo = false;
+      return;
+    }
     const img = readStoredLogo(id) || runtime.profiles[id].logoImage;
     if (img && String(img).slice(0, 10) === "data:image") {
       writeStoredLogo(id, img);
@@ -4041,10 +4067,10 @@ async function persist(replaceOrders = false, opts = {}) {
       });
     } catch { /* static */ }
   }
-  const logoIds = new Set(Object.keys(liveLogoById || {}));
+  const logoIds = new Set([...Object.keys(liveLogoById || {}), ...Object.keys(logoClearedIds || {})]);
   Object.keys(runtime.profiles || {}).forEach((id) => logoIds.add(id));
   for (const id of logoIds) {
-    if (readStoredLogo(id)) await persistLogoCloud(id);
+    await persistLogoCloud(id);
   }
 }
 
