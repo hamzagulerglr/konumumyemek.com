@@ -460,6 +460,7 @@ function allRestaurants() {
         logoMark: prof.logoMark || (prof.branchTitle || "R").slice(0, 2).toUpperCase(),
         logoBg: prof.logoBg || "#3AF1D7",
         logoFg: prof.logoFg || "#0B0F19",
+        logoImage: prof.logoImage || "",
         latitude: Number(prof.latitude || 41.3320),
         longitude: Number(prof.longitude || 36.2730),
         menu: (runtime.menus || {})[id] || []
@@ -896,6 +897,70 @@ function capturePBranchFirst() {
   return snap;
 }
 
+function normHexColor(v, fallback) {
+  const s = String(v || "").trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(s)) return "#" + s.slice(1).toUpperCase();
+  if (/^#[0-9a-fA-F]{3}$/.test(s)) {
+    return ("#" + s[1] + s[1] + s[2] + s[2] + s[3] + s[3]).toUpperCase();
+  }
+  return fallback || "#3AF1D7";
+}
+
+function compressLogoFile(file) {
+  return new Promise((resolve, reject) => {
+    if (!file || !String(file.type || "").startsWith("image/")) {
+      reject(new Error("PNG, JPG veya WEBP resim seçin."));
+      return;
+    }
+    if (file.size > 8 * 1024 * 1024) {
+      reject(new Error("Resim 8 MB’den küçük olmalı."));
+      return;
+    }
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const max = 320;
+      let w = img.naturalWidth || img.width || 1;
+      let h = img.naturalHeight || img.height || 1;
+      const scale = Math.min(1, max / Math.max(w, h));
+      w = Math.max(1, Math.round(w * scale));
+      h = Math.max(1, Math.round(h * scale));
+      const c = document.createElement("canvas");
+      c.width = w;
+      c.height = h;
+      const ctx = c.getContext("2d");
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      let data = c.toDataURL("image/png");
+      if (data.length > 220000) data = c.toDataURL("image/jpeg", 0.72);
+      if (data.length > 220000) data = c.toDataURL("image/jpeg", 0.55);
+      resolve(data);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("Resim okunamadı."));
+    };
+    img.src = url;
+  });
+}
+
+function paintLogoPreview() {
+  const box = $("logoPreview");
+  if (!box) return;
+  const bg = normHexColor($("pLogoBg")?.value, "#3AF1D7");
+  const fg = normHexColor($("pLogoFg")?.value, "#0B0F19");
+  const mark = ($("pMark")?.value || "M").slice(0, 4);
+  const img = valOf("pLogoImage");
+  box.style.background = bg;
+  box.style.color = fg;
+  if (img) {
+    box.innerHTML = `<img alt="" src="${img.replace(/"/g, "")}" />`;
+  } else {
+    box.textContent = mark;
+  }
+}
+
 function captureProfileForm() {
   return {
     pBranch: valOf("pBranch").trim(),
@@ -912,6 +977,7 @@ function captureProfileForm() {
     pMark: valOf("pMark").trim(),
     pLogoBg: valOf("pLogoBg").trim(),
     pLogoFg: valOf("pLogoFg").trim(),
+    pLogoImage: valOf("pLogoImage").trim(),
     pLat: parseFloat(valOf("pLat")),
     pLng: parseFloat(valOf("pLng")),
     pKeepAwake: $("pKeepAwake") ? Boolean($("pKeepAwake").checked) : desiredKeepAwake()
@@ -1012,6 +1078,7 @@ function mergeProfilesSafe(target = {}, incoming = {}) {
     const merged = incTs >= curTs ? { ...cur, ...prof } : { ...prof, ...cur };
     if (cur.password && !merged.password) merged.password = cur.password;
     if (cur.email && !merged.email) merged.email = cur.email;
+    if (cur.logoImage && !merged.logoImage) merged.logoImage = cur.logoImage;
     if (curTs > incTs && cur.branchTitle) merged.branchTitle = cur.branchTitle;
     else if (incTs > curTs && prof.branchTitle) merged.branchTitle = prof.branchTitle;
     else if (cur.branchTitle && !merged.branchTitle) merged.branchTitle = cur.branchTitle;
@@ -1633,6 +1700,7 @@ async function tryRegister() {
     logoMark,
     logoBg: (existing && existing.logoBg) || "#3AF1D7",
     logoFg: (existing && existing.logoFg) || "#0B0F19",
+    logoImage: (existing && existing.logoImage) || "",
     latitude: regLat,
     longitude: regLng,
     kvkkApprovedAt: new Date().toISOString(),
@@ -2989,13 +3057,33 @@ function renderProfile() {
       </div>
     </div>
     <h3 style="margin-top:18px">Restoran Logosu (Mobil Uygulama Vitrini)</h3>
-    <p class="note">Bu logo mobil müşteri uygulamasındaki restoran seçim ekranında görünür.</p>
+    <p class="note">Resim yükleyin ve zemin rengini seçin. Bu kare müşteri uygulamasındaki restoran listesinde görünür. Resim yoksa kısaltma kullanılır.</p>
     <div class="logo-edit">
-      <div class="logo" id="logoPreview" style="background:${esc(p.logoBg || session.logoBg || "#3AF1D7")};color:${esc(p.logoFg || session.logoFg || "#0B0F19")}">${esc(p.logoMark || session.logoMark || "M")}</div>
+      <div class="logo" id="logoPreview" style="background:${esc(normHexColor(p.logoBg || session.logoBg, "#3AF1D7"))};color:${esc(normHexColor(p.logoFg || session.logoFg, "#0B0F19"))}">${p.logoImage || session.logoImage ? `<img alt="" src="${esc(p.logoImage || session.logoImage)}" />` : esc(p.logoMark || session.logoMark || "M")}</div>
       <div class="grid2" style="flex:1">
+        <div style="grid-column:1 / -1">
+          <label>LOGO RESMİ</label>
+          <input type="hidden" id="pLogoImage" value="${esc(p.logoImage || session.logoImage || "")}" />
+          <div class="logo-file-row">
+            <input type="file" id="pLogoFile" accept="image/png,image/jpeg,image/webp,image/gif" />
+            <button type="button" class="ghost" id="btnClearLogo" style="width:auto;margin:0;padding:0 12px;height:40px">Resmi Kaldır</button>
+          </div>
+        </div>
         <div><label>KISALTMA / İŞARET</label><input id="pMark" maxlength="4" value="${esc(p.logoMark || session.logoMark || "")}" placeholder="M" /></div>
-        <div><label>ZEMİN RENGİ</label><input id="pLogoBg" value="${esc(p.logoBg || session.logoBg || "#dc1420")}" /></div>
-        <div><label>YAZI RENGİ</label><input id="pLogoFg" value="${esc(p.logoFg || session.logoFg || "#ffc70a")}" /></div>
+        <div>
+          <label>ZEMİN RENGİ</label>
+          <div class="logo-color-row">
+            <input type="color" id="pLogoBgPick" value="${esc(normHexColor(p.logoBg || session.logoBg, "#3AF1D7"))}" />
+            <input id="pLogoBg" value="${esc(normHexColor(p.logoBg || session.logoBg, "#3AF1D7"))}" maxlength="7" placeholder="#3AF1D7" />
+          </div>
+        </div>
+        <div>
+          <label>YAZI RENGİ</label>
+          <div class="logo-color-row">
+            <input type="color" id="pLogoFgPick" value="${esc(normHexColor(p.logoFg || session.logoFg, "#0B0F19"))}" />
+            <input id="pLogoFg" value="${esc(normHexColor(p.logoFg || session.logoFg, "#0B0F19"))}" maxlength="7" placeholder="#0B0F19" />
+          </div>
+        </div>
       </div>
     </div>
     <button type="button" class="primary" id="saveProf">İşletme Bilgilerini Kaydet</button>
@@ -3101,17 +3189,63 @@ function renderProfile() {
       renderProfile();
     };
   }
-  const preview = () => {
-    const box = $("logoPreview");
-    if (!box) return;
-    box.textContent = ($("pMark")?.value || "M").slice(0, 4);
-    box.style.background = $("pLogoBg")?.value || "#3AF1D7";
-    box.style.color = $("pLogoFg")?.value || "#0B0F19";
+  const bindColorPair = (textId, pickId) => {
+    const text = $(textId);
+    const pick = $(pickId);
+    if (text) {
+      text.oninput = () => {
+        const hx = normHexColor(text.value, text.value);
+        if (/^#[0-9A-F]{6}$/.test(hx) && pick) pick.value = hx;
+        paintLogoPreview();
+        profileFormSnap = captureProfileForm();
+      };
+    }
+    if (pick) {
+      pick.oninput = () => {
+        if (text) text.value = pick.value.toUpperCase();
+        paintLogoPreview();
+        profileFormSnap = captureProfileForm();
+      };
+    }
   };
-  ["pMark", "pLogoBg", "pLogoFg"].forEach((id) => {
-    const el = $(id);
-    if (el) el.oninput = preview;
-  });
+  bindColorPair("pLogoBg", "pLogoBgPick");
+  bindColorPair("pLogoFg", "pLogoFgPick");
+  if ($("pMark")) {
+    $("pMark").oninput = () => {
+      paintLogoPreview();
+      profileFormSnap = captureProfileForm();
+    };
+  }
+  if ($("pLogoFile")) {
+    $("pLogoFile").onchange = async (ev) => {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      try {
+        const data = await compressLogoFile(file);
+        if ($("pLogoImage")) $("pLogoImage").value = data;
+        paintLogoPreview();
+        profileFormSnap = captureProfileForm();
+        if ($("profMsg")) {
+          $("profMsg").className = "ok";
+          $("profMsg").textContent = "Logo yüklendi. Kaydet’e basın.";
+        }
+      } catch (err) {
+        if ($("profMsg")) {
+          $("profMsg").className = "err";
+          $("profMsg").textContent = err.message || "Resim yüklenemedi.";
+        }
+      }
+    };
+  }
+  if ($("btnClearLogo")) {
+    $("btnClearLogo").onclick = () => {
+      if ($("pLogoImage")) $("pLogoImage").value = "";
+      if ($("pLogoFile")) $("pLogoFile").value = "";
+      paintLogoPreview();
+      profileFormSnap = captureProfileForm();
+    };
+  }
+  paintLogoPreview();
 }
 
 function applySavedBranchTitle(id, savedName, extra = {}) {
@@ -3176,8 +3310,9 @@ async function saveProfile() {
     cuisine: snap.pCuisine,
     hours: snap.pHours,
     logoMark: snap.pMark,
-    logoBg: snap.pLogoBg,
-    logoFg: snap.pLogoFg,
+    logoBg: normHexColor(snap.pLogoBg, "#3AF1D7"),
+    logoFg: normHexColor(snap.pLogoFg, "#0B0F19"),
+    logoImage: snap.pLogoImage || "",
     latitude: Number.isFinite(latVal) ? latVal : (session.latitude ?? 41.3320),
     longitude: Number.isFinite(lngVal) ? lngVal : (session.longitude ?? 36.2730),
     kdsKeepAwake: snap.pKeepAwake,
