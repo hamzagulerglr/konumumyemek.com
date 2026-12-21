@@ -3635,6 +3635,7 @@ async function saveProfile() {
   keepAwake = next.kdsKeepAwake !== false;
   localStorage.setItem("konumum.web.keepAwake", keepAwake ? "1" : "0");
   updateHeaderWho();
+  const logoOk = await persistLogoCloud(session.id);
   try {
     await persist(false, { pinBranch: true });
   } finally {
@@ -3646,7 +3647,11 @@ async function saveProfile() {
   storeSession();
   updateHeaderWho();
   applyKeepAwake();
-  await persistLogoCloud(session.id);
+  if (keepImg && !logoOk) {
+    flashSaveOk("Kaydedildi · logo buluta yazılamadı, tekrar Kaydet");
+    showTab(canKitchen() ? "home" : "orders");
+    return;
+  }
   flashSaveOk("Kaydedildi · " + savedName);
   showTab(canKitchen() ? "home" : "orders");
 }
