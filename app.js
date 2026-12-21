@@ -460,6 +460,7 @@ function allRestaurants() {
         logoMark: prof.logoMark || (prof.branchTitle || "R").slice(0, 2).toUpperCase(),
         logoBg: prof.logoBg || "#3AF1D7",
         logoFg: prof.logoFg || "#0B0F19",
+        logoStyle: prof.logoStyle || "bold",
         logoImage: prof.logoImage || "",
         latitude: Number(prof.latitude || 41.3320),
         longitude: Number(prof.longitude || 36.2730),
@@ -945,6 +946,24 @@ function compressLogoFile(file) {
   });
 }
 
+function parseLogoStyle(v) {
+  const s = String(v || "bold").toLowerCase();
+  return {
+    bold: s.includes("bold"),
+    italic: s.includes("italic"),
+    underline: s.includes("underline")
+  };
+}
+
+function logoStyleFromToggles() {
+  if (!$("pStyleBold")) return String((session && session.logoStyle) || "bold");
+  return [
+    $("pStyleBold")?.classList.contains("on") ? "bold" : "",
+    $("pStyleItalic")?.classList.contains("on") ? "italic" : "",
+    $("pStyleUnder")?.classList.contains("on") ? "underline" : ""
+  ].filter(Boolean).join(" ") || "normal";
+}
+
 function storeLogoState() {
   const fromForm = Boolean($("pLogoBg") || $("pMark") || $("pLogoImage"));
   const bg = fromForm ? normHexColor($("pLogoBg")?.value, "#3AF1D7") : normHexColor(session && session.logoBg, "#3AF1D7");
@@ -953,14 +972,19 @@ function storeLogoState() {
     ? (($("pMark")?.value || "M").slice(0, 4) || "M")
     : String((session && session.logoMark) || "M").slice(0, 4);
   const img = fromForm ? valOf("pLogoImage") : String((session && session.logoImage) || "");
-  return { bg, fg, mark, img };
+  const style = parseLogoStyle(fromForm ? logoStyleFromToggles() : (session && session.logoStyle));
+  return { bg, fg, mark, img, style };
 }
 
 function paintStoreLogoBox(box, state) {
   if (!box) return;
   const st = state || storeLogoState();
+  const sty = st.style || parseLogoStyle("bold");
   box.style.background = st.bg;
   box.style.color = st.fg;
+  box.style.fontWeight = sty.bold ? "900" : "500";
+  box.style.fontStyle = sty.italic ? "italic" : "normal";
+  box.style.textDecoration = sty.underline ? "underline" : "none";
   box.replaceChildren();
   if (st.img) {
     const pic = document.createElement("img");
@@ -984,6 +1008,7 @@ function logoPatchFromForm() {
     logoMark: snap.pMark,
     logoBg: normHexColor(snap.pLogoBg, "#3AF1D7"),
     logoFg: normHexColor(snap.pLogoFg, "#0B0F19"),
+    logoStyle: snap.pLogoStyle || "bold",
     logoImage: snap.pLogoImage || ""
   };
 }
@@ -1026,6 +1051,7 @@ function captureProfileForm() {
     pMark: valOf("pMark").trim(),
     pLogoBg: valOf("pLogoBg").trim(),
     pLogoFg: valOf("pLogoFg").trim(),
+    pLogoStyle: logoStyleFromToggles(),
     pLogoImage: valOf("pLogoImage").trim(),
     pLat: parseFloat(valOf("pLat")),
     pLng: parseFloat(valOf("pLng")),
@@ -1603,7 +1629,8 @@ function updateHeaderWho() {
     bg: normHexColor(session.logoBg, "#3AF1D7"),
     fg: normHexColor(session.logoFg, "#0B0F19"),
     mark: String(session.logoMark || (whoName || "M").slice(0, 2)).slice(0, 4),
-    img: String(session.logoImage || "")
+    img: String(session.logoImage || ""),
+    style: parseLogoStyle(session.logoStyle)
   });
 }
 
@@ -1755,6 +1782,7 @@ async function tryRegister() {
     logoMark,
     logoBg: (existing && existing.logoBg) || "#3AF1D7",
     logoFg: (existing && existing.logoFg) || "#0B0F19",
+    logoStyle: (existing && existing.logoStyle) || "bold",
     logoImage: (existing && existing.logoImage) || "",
     latitude: regLat,
     longitude: regLng,
@@ -3139,6 +3167,14 @@ function renderProfile() {
             <input id="pLogoFg" value="${esc(normHexColor(p.logoFg || session.logoFg, "#0B0F19"))}" maxlength="7" placeholder="#0B0F19" />
           </div>
         </div>
+        <div>
+          <label>YAZI STİLİ</label>
+          <div class="logo-style-row" id="pLogoStyles">
+            <button type="button" class="logo-style-btn ${parseLogoStyle(p.logoStyle || session.logoStyle).bold ? "on" : ""}" id="pStyleBold" title="Kalın"><b>K</b></button>
+            <button type="button" class="logo-style-btn ${parseLogoStyle(p.logoStyle || session.logoStyle).italic ? "on" : ""}" id="pStyleItalic" title="İtalik"><i>I</i></button>
+            <button type="button" class="logo-style-btn ${parseLogoStyle(p.logoStyle || session.logoStyle).underline ? "on" : ""}" id="pStyleUnder" title="Altı çizili"><u>U</u></button>
+          </div>
+        </div>
       </div>
     </div>
     <button type="button" class="primary" id="saveProf">İşletme Bilgilerini Kaydet</button>
@@ -3288,6 +3324,14 @@ function renderProfile() {
   if ($("pLogoFgPick")) $("pLogoFgPick").onchange = () => saveLogoNow("Yazı rengi kaydedildi.");
   if ($("pLogoBg")) $("pLogoBg").onchange = () => saveLogoNow("Zemin rengi kaydedildi.");
   if ($("pLogoFg")) $("pLogoFg").onchange = () => saveLogoNow("Yazı rengi kaydedildi.");
+  ["pStyleBold", "pStyleItalic", "pStyleUnder"].forEach((id) => {
+    const btn = $(id);
+    if (!btn) return;
+    btn.onclick = () => {
+      btn.classList.toggle("on");
+      saveLogoNow("Yazı stili kaydedildi.");
+    };
+  });
   if ($("pMark")) {
     $("pMark").oninput = () => {
       paintLogoPreview();
@@ -3387,6 +3431,7 @@ async function saveProfile() {
     logoMark: snap.pMark,
     logoBg: normHexColor(snap.pLogoBg, "#3AF1D7"),
     logoFg: normHexColor(snap.pLogoFg, "#0B0F19"),
+    logoStyle: snap.pLogoStyle || "bold",
     logoImage: snap.pLogoImage || "",
     latitude: Number.isFinite(latVal) ? latVal : (session.latitude ?? 41.3320),
     longitude: Number.isFinite(lngVal) ? lngVal : (session.longitude ?? 36.2730),

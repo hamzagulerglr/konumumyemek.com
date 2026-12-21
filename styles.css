@@ -298,6 +298,27 @@ body.desk .wrap {
 .logo-color-row input:not([type="color"]) {
   flex: 1;
 }
+.logo-style-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.logo-style-btn {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid rgba(255,255,255,.18);
+  background: transparent;
+  color: rgba(255,255,255,.8);
+  font-size: 15px;
+  cursor: pointer;
+}
+.logo-style-btn.on {
+  background: var(--neon);
+  color: var(--ink);
+  border-color: var(--neon);
+}
 .logo img {
   width: 100%;
   height: 100%;
