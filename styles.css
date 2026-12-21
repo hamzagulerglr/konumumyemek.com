@@ -135,6 +135,9 @@ h1 {
 }
 .bar-brand h1 {
   white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+  flex-shrink: 0;
 }
 .bar #who {
   white-space: nowrap;
