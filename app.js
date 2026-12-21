@@ -13,7 +13,8 @@ const SUPABASE_URL = window.KONUMUM_SUPABASE_URL || `https://${SUPABASE_PROJECT_
 const SUPABASE_ANON_KEY = window.KONUMUM_SUPABASE_ANON_KEY || "sb_publishable_Xh8V52jmvs1JFpKX7v8SuA_SFk1DA0Z";
 const SUPABASE_SERVICE_ROLE_KEY = window.KONUMUM_SUPABASE_SERVICE_ROLE_KEY || "";
 const SUPABASE_ACTIVE_KEY = SUPABASE_ANON_KEY || SUPABASE_SERVICE_ROLE_KEY;
-const KONUMUM_JS_BUILD = "20261221-branch3";
+const KONUMUM_JS_BUILD = "20261221-branch3pin";
+/* capturePBranchFirst: Kaydet reads #pBranch before any await; persist clones + pins */
 
 let sbClient = null;
 let sbChannel = null;
