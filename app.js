@@ -961,6 +961,39 @@ function paintLogoPreview() {
   }
 }
 
+function logoPatchFromForm() {
+  const snap = captureProfileForm();
+  profileFormSnap = snap;
+  return {
+    logoMark: snap.pMark,
+    logoBg: normHexColor(snap.pLogoBg, "#3AF1D7"),
+    logoFg: normHexColor(snap.pLogoFg, "#0B0F19"),
+    logoImage: snap.pLogoImage || ""
+  };
+}
+
+async function persistProfilePatch(patch, okMsg) {
+  if (!session || !patch) return;
+  runtime.profiles = runtime.profiles || {};
+  const next = Object.assign({}, profileOf(session.id), patch, { updatedAt: new Date().toISOString() });
+  runtime.profiles[session.id] = next;
+  Object.assign(session, next);
+  await persist(false, { pinBranch: true });
+  Object.assign(session, next);
+  storeSession();
+  if (okMsg && $("profMsg")) {
+    $("profMsg").className = "ok";
+    $("profMsg").textContent = okMsg;
+  }
+}
+
+function setLocButtonLabel(pinned) {
+  const btn = $("btnUseMyLoc");
+  if (!btn) return;
+  btn.disabled = false;
+  btn.textContent = pinned ? "Yenile" : "📍 Konumumu Al";
+}
+
 function captureProfileForm() {
   return {
     pBranch: valOf("pBranch").trim(),
@@ -3052,7 +3085,7 @@ function renderProfile() {
         <div style="display:flex;gap:8px;align-items:center">
           <input id="pLat" type="number" step="0.00001" value="${esc(p.latitude ?? session.latitude ?? 41.3320)}" placeholder="41.3320" style="flex:1" />
           <input id="pLng" type="number" step="0.00001" value="${esc(p.longitude ?? session.longitude ?? 36.2730)}" placeholder="36.2730" style="flex:1" />
-          <button type="button" class="ghost" id="btnUseMyLoc" style="width:auto;margin:0;padding:0 10px;height:40px;font-size:12px;border-color:rgba(58,241,215,.6);color:#3AF1D7">📍 Konumumu Al</button>
+          <button type="button" class="ghost" id="btnUseMyLoc" style="width:auto;margin:0;padding:0 12px;height:40px;font-size:12px;border-color:rgba(58,241,215,.6);color:#3AF1D7">${p.locationPinned ? "Yenile" : "📍 Konumumu Al"}</button>
         </div>
       </div>
     </div>
@@ -3158,21 +3191,36 @@ function renderProfile() {
         $("profMsg").textContent = "Tarayıcınız konum özelliğini desteklemiyor.";
         return;
       }
-      $("btnUseMyLoc").textContent = "⏳ Alınıyor...";
+      const btn = $("btnUseMyLoc");
+      btn.disabled = true;
+      btn.textContent = "Alınıyor...";
       navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          if ($("pLat")) $("pLat").value = pos.coords.latitude.toFixed(6);
-          if ($("pLng")) $("pLng").value = pos.coords.longitude.toFixed(6);
-          $("btnUseMyLoc").textContent = "✅ Konum Alındı";
-          $("profMsg").className = "ok";
-          $("profMsg").textContent = "Bulunduğunuz GPS koordinatı alındı. 'İşletme Bilgilerini Kaydet' butonuna basarak kaydedin.";
+        async (pos) => {
+          const lat = Number(pos.coords.latitude.toFixed(6));
+          const lng = Number(pos.coords.longitude.toFixed(6));
+          if ($("pLat")) $("pLat").value = String(lat);
+          if ($("pLng")) $("pLng").value = String(lng);
+          profileFormSnap = captureProfileForm();
+          try {
+            await persistProfilePatch(
+              { latitude: lat, longitude: lng, locationPinned: true },
+              "Konum kaydedildi."
+            );
+            setLocButtonLabel(true);
+          } catch {
+            setLocButtonLabel(Boolean(profileOf(session.id).locationPinned));
+            if ($("profMsg")) {
+              $("profMsg").className = "err";
+              $("profMsg").textContent = "Konum alınamadı, tekrar deneyin.";
+            }
+          }
         },
         () => {
-          $("btnUseMyLoc").textContent = "📍 Konumumu Al";
+          setLocButtonLabel(Boolean(profileOf(session.id).locationPinned));
           $("profMsg").className = "err";
           $("profMsg").textContent = "Konum izni alınamadı. Tarayıcıdan konum izni verin veya koordinatı elle girin.";
         },
-        { enableHighAccuracy: true, timeout: 10000 }
+        { enableHighAccuracy: true, timeout: 12000 }
       );
     };
   }
@@ -3210,11 +3258,20 @@ function renderProfile() {
   };
   bindColorPair("pLogoBg", "pLogoBgPick");
   bindColorPair("pLogoFg", "pLogoFgPick");
+  const saveLogoNow = async (msg) => {
+    paintLogoPreview();
+    await persistProfilePatch(logoPatchFromForm(), msg);
+  };
+  if ($("pLogoBgPick")) $("pLogoBgPick").onchange = () => saveLogoNow("Zemin rengi kaydedildi.");
+  if ($("pLogoFgPick")) $("pLogoFgPick").onchange = () => saveLogoNow("Yazı rengi kaydedildi.");
+  if ($("pLogoBg")) $("pLogoBg").onchange = () => saveLogoNow("Zemin rengi kaydedildi.");
+  if ($("pLogoFg")) $("pLogoFg").onchange = () => saveLogoNow("Yazı rengi kaydedildi.");
   if ($("pMark")) {
     $("pMark").oninput = () => {
       paintLogoPreview();
       profileFormSnap = captureProfileForm();
     };
+    $("pMark").onchange = () => saveLogoNow("Logo işareti kaydedildi.");
   }
   if ($("pLogoFile")) {
     $("pLogoFile").onchange = async (ev) => {
@@ -3223,12 +3280,7 @@ function renderProfile() {
       try {
         const data = await compressLogoFile(file);
         if ($("pLogoImage")) $("pLogoImage").value = data;
-        paintLogoPreview();
-        profileFormSnap = captureProfileForm();
-        if ($("profMsg")) {
-          $("profMsg").className = "ok";
-          $("profMsg").textContent = "Logo yüklendi. Kaydet’e basın.";
-        }
+        await saveLogoNow("Logo kaydedildi.");
       } catch (err) {
         if ($("profMsg")) {
           $("profMsg").className = "err";
@@ -3238,11 +3290,10 @@ function renderProfile() {
     };
   }
   if ($("btnClearLogo")) {
-    $("btnClearLogo").onclick = () => {
+    $("btnClearLogo").onclick = async () => {
       if ($("pLogoImage")) $("pLogoImage").value = "";
       if ($("pLogoFile")) $("pLogoFile").value = "";
-      paintLogoPreview();
-      profileFormSnap = captureProfileForm();
+      await saveLogoNow("Logo resmi kaldırıldı.");
     };
   }
   paintLogoPreview();
@@ -3263,8 +3314,7 @@ function applySavedBranchTitle(id, savedName, extra = {}) {
 
 async function saveProfile() {
   if (profileSaveBusy) return;
-  const snap = profileFormSnap || captureProfileForm();
-  profileFormSnap = snap;
+  const snap = capturePBranchFirst();
   const savedName = resolveSavedBranchName(snap);
   if (!savedName) {
     if ($("profMsg")) {
@@ -3315,6 +3365,7 @@ async function saveProfile() {
     logoImage: snap.pLogoImage || "",
     latitude: Number.isFinite(latVal) ? latVal : (session.latitude ?? 41.3320),
     longitude: Number.isFinite(lngVal) ? lngVal : (session.longitude ?? 36.2730),
+    locationPinned: Boolean(stored.locationPinned),
     kdsKeepAwake: snap.pKeepAwake,
     updatedAt: new Date().toISOString()
   };
