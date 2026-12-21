@@ -806,18 +806,39 @@ function orderTimeMeta(order) {
   };
 }
 
+function profileUpdatedAtMs(prof) {
+  const t = Date.parse(prof && prof.updatedAt ? prof.updatedAt : "");
+  return Number.isFinite(t) ? t : 0;
+}
+
 function mergeProfilesSafe(target = {}, incoming = {}) {
   const out = { ...target };
   Object.entries(incoming || {}).forEach(([id, prof]) => {
     if (!prof || typeof prof !== "object") return;
     const cur = out[id] || {};
-    const merged = { ...cur, ...prof };
-    if (cur.password && !prof.password) merged.password = cur.password;
-    if (cur.email && !prof.email) merged.email = cur.email;
-    if (cur.branchTitle && !prof.branchTitle) merged.branchTitle = cur.branchTitle;
+    const curTs = profileUpdatedAtMs(cur);
+    const incTs = profileUpdatedAtMs(prof);
+    const merged = incTs >= curTs ? { ...cur, ...prof } : { ...prof, ...cur };
+    if (cur.password && !merged.password) merged.password = cur.password;
+    if (cur.email && !merged.email) merged.email = cur.email;
+    if (cur.branchTitle && !merged.branchTitle) merged.branchTitle = cur.branchTitle;
     out[id] = merged;
   });
   return out;
+}
+
+function syncSessionFromProfile(id) {
+  if (!session || !id || session.id !== id) return;
+  const prof = (runtime.profiles || {})[id];
+  if (!prof) return;
+  const keep = {
+    id: session.id,
+    role: session.role,
+    staffRole: session.staffRole,
+    superAdmin: session.superAdmin,
+    authToken: session.authToken || prof.password || session.password
+  };
+  Object.assign(session, prof, keep);
 }
 
 function supabaseHeaders(prefer) {
@@ -855,10 +876,12 @@ function applyStateRecord(key, payload) {
   if (!key || !payload) return false;
   if (key === "profiles") {
     runtime.profiles = mergeProfilesSafe(runtime.profiles, payload);
+    if (session && session.id) syncSessionFromProfile(session.id);
     return true;
   }
   if (String(key).startsWith("account:") && payload.id) {
     runtime.profiles = mergeProfilesSafe(runtime.profiles, { [payload.id]: payload });
+    syncSessionFromProfile(payload.id);
     return true;
   }
   if (["menus", "menuExtras"].includes(key)) {
@@ -1117,6 +1140,24 @@ function isValidTrIban(raw) {
 function isValidTaxOrTckn(raw) {
   const digits = String(raw || "").replace(/\D/g, "");
   return digits.length === 10 || digits.length === 11;
+}
+
+function ibanForSave(raw) {
+  const formatted = formatTrIban(raw || "");
+  const compact = formatted.replace(/\s+/g, "");
+  if (!compact || compact === "TR") return "";
+  return formatted;
+}
+
+function flashSaveOk(msg) {
+  const old = $("saveFlash");
+  if (old) old.remove();
+  const el = document.createElement("div");
+  el.id = "saveFlash";
+  el.textContent = msg;
+  el.style.cssText = "position:fixed;top:18px;left:50%;transform:translateX(-50%);z-index:90;padding:12px 18px;border-radius:14px;background:#38F27A;color:#0B0F19;font-weight:800;box-shadow:0 10px 28px rgba(0,0,0,.4)";
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 2200);
 }
 
 function resetRegisterForm() {
@@ -1702,7 +1743,13 @@ function connectRealtime() {
         (payload) => {
           const row = payload.new || {};
           if (row.key && ["menus", "menuExtras", "profiles", "campaigns"].includes(row.key) && row.payload) {
-            runtime[row.key] = row.payload;
+            if (row.key === "profiles") {
+              applyStateRecord("profiles", row.payload);
+            } else if (row.key === "menus" || row.key === "menuExtras") {
+              applyStateRecord(row.key, row.payload);
+            } else {
+              runtime[row.key] = row.payload;
+            }
             applyCloudEvent({ type: "snapshot", state: runtime });
           }
         }
@@ -1754,7 +1801,8 @@ async function syncState() {
         runtime.menuExtras = { ...runtime.menuExtras, ...parsed.menuExtras };
         runtime.menus = mergeMenusSafe(runtime.menus, parsed.menus);
         runtime.campaigns = parsed.campaigns || runtime.campaigns;
-        runtime.profiles = { ...runtime.profiles, ...parsed.profiles };
+        runtime.profiles = mergeProfilesSafe(runtime.profiles, parsed.profiles);
+        if (session && session.id) syncSessionFromProfile(session.id);
       } catch { /* ignore */ }
     } else if (boardClearedAt === 0) {
       try {
@@ -1764,7 +1812,8 @@ async function syncState() {
           runtime.menuExtras = { ...runtime.menuExtras, ...fileData.menuExtras };
           runtime.menus = mergeMenusSafe(runtime.menus, fileData.menus);
           runtime.campaigns = fileData.campaigns || runtime.campaigns;
-          runtime.profiles = { ...runtime.profiles, ...fileData.profiles };
+          runtime.profiles = mergeProfilesSafe(runtime.profiles, fileData.profiles);
+          if (session && session.id) syncSessionFromProfile(session.id);
         }
       } catch { /* ignore */ }
     }
@@ -2762,7 +2811,7 @@ function renderProfile() {
         <div><label>YAZI RENGİ</label><input id="pLogoFg" value="${esc(p.logoFg || session.logoFg || "#ffc70a")}" /></div>
       </div>
     </div>
-    <button class="primary" id="saveProf">İşletme Bilgilerini Kaydet</button>
+    <button type="button" class="primary" id="saveProf">İşletme Bilgilerini Kaydet</button>
     <div class="ok" id="profMsg"></div>
 
     <div style="margin-top:26px;padding:16px;border-radius:14px;background:rgba(255,66,114,.06);border:1px solid rgba(255,66,114,.45)">
@@ -2879,38 +2928,52 @@ async function saveProfile() {
   const lngVal = parseFloat($("pLng")?.value);
   const taxOfficeVal = String($("pTaxOffice")?.value || "").trim();
   const taxVal = String($("pTax")?.value || "").replace(/\D/g, "").trim();
-  const ibanVal = formatTrIban($("pIban")?.value || "");
-  if (taxVal && !isValidTaxOrTckn(taxVal)) {
+  const ibanVal = ibanForSave($("pIban")?.value || "");
+  const stored = profileOf(session.id);
+  const storedTax = String(stored.taxNumber || "").replace(/\D/g, "");
+  const storedIban = ibanForSave(stored.iban || "");
+  const taxChanged = taxVal !== storedTax;
+  const ibanChanged = ibanVal !== storedIban;
+  const storedTaxOk = !storedTax || isValidTaxOrTckn(storedTax);
+  const storedIbanOk = !storedIban || isValidTrIban(storedIban);
+  if (taxVal && !isValidTaxOrTckn(taxVal) && (taxChanged || !storedTaxOk)) {
     $("profMsg").className = "err";
     $("profMsg").textContent = "Vergi Kimlik No 10 haneli (VKN) veya 11 haneli (TCKN) olmalıdır.";
     return;
   }
-  if (ibanVal && !isValidTrIban(ibanVal)) {
+  if (ibanVal && !isValidTrIban(ibanVal) && (ibanChanged || !storedIbanOk)) {
     $("profMsg").className = "err";
     $("profMsg").textContent = "Lütfen TR ile başlayan 26 haneli geçerli bir IBAN girin.";
     return;
   }
+  const branchTitle = String($("pBranch")?.value || "").trim();
+  if (!branchTitle) {
+    $("profMsg").className = "err";
+    $("profMsg").textContent = "Şube adı boş olamaz.";
+    return;
+  }
   const next = {
-    officialTitle: $("pTitle").value.trim(),
-    branchTitle: $("pBranch").value.trim(),
-    email: $("pEmail").value.trim(),
-    password: $("pPass").value,
-    phone: $("pPhone").value.trim(),
+    officialTitle: String($("pTitle")?.value || "").trim() || branchTitle,
+    branchTitle,
+    email: String($("pEmail")?.value || "").trim(),
+    password: $("pPass")?.value,
+    phone: String($("pPhone")?.value || "").trim(),
     taxOffice: taxOfficeVal,
     taxNumber: taxVal,
     iban: ibanVal,
-    address: $("pAddr").value.trim(),
-    cuisine: $("pCuisine").value.trim(),
-    hours: $("pHours").value.trim(),
-    logoMark: $("pMark").value.trim(),
-    logoBg: $("pLogoBg").value.trim(),
-    logoFg: $("pLogoFg").value.trim(),
+    address: String($("pAddr")?.value || "").trim(),
+    cuisine: String($("pCuisine")?.value || "").trim(),
+    hours: String($("pHours")?.value || "").trim(),
+    logoMark: String($("pMark")?.value || "").trim(),
+    logoBg: String($("pLogoBg")?.value || "").trim(),
+    logoFg: String($("pLogoFg")?.value || "").trim(),
     latitude: Number.isFinite(latVal) ? latVal : (session.latitude ?? 41.3320),
     longitude: Number.isFinite(lngVal) ? lngVal : (session.longitude ?? 36.2730),
     kdsKeepAwake: $("pKeepAwake") ? Boolean($("pKeepAwake").checked) : desiredKeepAwake(),
     updatedAt: new Date().toISOString()
   };
-  runtime.profiles[session.id] = Object.assign({}, runtime.profiles[session.id] || {}, next);
+  runtime.profiles = runtime.profiles || {};
+  runtime.profiles[session.id] = Object.assign({}, runtime.profiles[session.id] || session, next, { id: session.id });
   Object.assign(session, next);
   keepAwake = next.kdsKeepAwake !== false;
   localStorage.setItem("konumum.web.keepAwake", keepAwake ? "1" : "0");
@@ -2918,8 +2981,8 @@ async function saveProfile() {
   storeSession();
   updateHeaderWho();
   applyKeepAwake();
-  $("profMsg").className = "ok";
-  $("profMsg").textContent = "İşletme, vergi ve IBAN bilgileri buluta kaydedildi.";
+  flashSaveOk("Kaydedildi · " + branchTitle);
+  showTab(canKitchen() ? "home" : "orders");
 }
 
 async function deleteStorePermanently() {
@@ -3262,12 +3325,19 @@ async function persist(replaceOrders = false) {
     } catch { /* fallback */ }
   }
   try {
-    await fetch(`${SUPABASE_URL}/rest/v1/restaurant_state?on_conflict=key`, {
+    const stateRes = await fetch(`${SUPABASE_URL}/rest/v1/restaurant_state?on_conflict=key`, {
       method: "POST",
       headers: supabaseHeaders("resolution=merge-duplicates,return=minimal"),
       body: JSON.stringify(rows)
     });
-  } catch { /* fallback */ }
+    if (!stateRes.ok && sbClient) {
+      await sbClient.from("restaurant_state").upsert(rows, { onConflict: "key" });
+    }
+  } catch {
+    if (sbClient) {
+      try { await sbClient.from("restaurant_state").upsert(rows, { onConflict: "key" }); } catch { /* local */ }
+    }
+  }
   if (location.hostname === "localhost" || location.hostname === "127.0.0.1") {
     try {
       await fetch("data/runtime.sync.json", {
