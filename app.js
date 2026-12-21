@@ -13,7 +13,7 @@ const SUPABASE_URL = window.KONUMUM_SUPABASE_URL || `https://${SUPABASE_PROJECT_
 const SUPABASE_ANON_KEY = window.KONUMUM_SUPABASE_ANON_KEY || "sb_publishable_Xh8V52jmvs1JFpKX7v8SuA_SFk1DA0Z";
 const SUPABASE_SERVICE_ROLE_KEY = window.KONUMUM_SUPABASE_SERVICE_ROLE_KEY || "";
 const SUPABASE_ACTIVE_KEY = SUPABASE_ANON_KEY || SUPABASE_SERVICE_ROLE_KEY;
-const KONUMUM_JS_BUILD = "20261221-nomutfak";
+const KONUMUM_JS_BUILD = "20261221-yonetimtab";
 /* capturePBranchFirst */
 
 let sbClient = null;
@@ -2049,31 +2049,21 @@ function renderTabs() {
     tab = canKitchen() ? "home" : "orders";
   }
 
+  const showHq = isSuperAdmin();
+  const hqSlot = showHq
+    ? `<button type="button" data-tab="hq" id="hqBtn" class="${tab === "hq" ? "on" : ""}">Yönetim</button>`
+    : `<span class="hq-tab-slot" aria-hidden="true">Yönetim</span>`;
   $("tabs").innerHTML = items.map(([id, title]) => {
     const ico = id === "home" ? `<span class="ico">🍳</span>` : "";
     const on = id === tab;
     return `<button type="button" data-tab="${id}" class="${on ? "on" : ""}">${ico}${title}</button>`;
-  }).join("") + `
+  }).join("") + hqSlot + `
     <button class="logout on" id="logout" type="button" style="color:#FF4272;border-color:rgba(255,66,114,.95);background:rgba(255,66,114,.14);font-weight:800">Çıkış</button>
   `;
   [...$("tabs").querySelectorAll("button[data-tab]")].forEach((btn) => {
     btn.onclick = () => showTab(btn.dataset.tab);
   });
   bindKdsDeskIcons();
-  const hqBtn = $("hqBtn");
-  if (hqBtn) {
-    const showHq = isSuperAdmin();
-    hqBtn.classList.toggle("hidden", !showHq);
-    hqBtn.classList.toggle("on", showHq && tab === "hq");
-    if (hqBtn.dataset.bound !== "1") {
-      hqBtn.dataset.bound = "1";
-      hqBtn.onclick = (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        showTab("hq");
-      };
-    }
-  }
   const logoutBtn = $("logout");
   if (logoutBtn) logoutBtn.onclick = doLogout;
   applyKeepAwake();

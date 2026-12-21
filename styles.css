@@ -180,22 +180,22 @@ h1 {
   flex-shrink: 0;
   margin-left: auto;
 }
-.hq-desk-btn {
-  width: auto;
+.tabs button[data-tab="hq"],
+.tabs .hq-tab-slot {
+  min-width: 108px;
   height: 40px;
-  padding: 0 14px;
-  border-radius: 999px;
-  border: 1px solid rgba(255,255,255,.12);
-  background: transparent;
-  color: rgba(255,255,255,.7);
-  font-weight: 700;
-  cursor: pointer;
+  padding: 0 16px;
+  box-sizing: border-box;
+  flex-shrink: 0;
   white-space: nowrap;
 }
-.hq-desk-btn.on {
-  background: var(--neon);
-  color: var(--ink);
-  border-color: var(--neon);
+.tabs .hq-tab-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  visibility: hidden;
+  pointer-events: none;
 }
 body.desk .bar {
   padding: 8px 22px 0;
