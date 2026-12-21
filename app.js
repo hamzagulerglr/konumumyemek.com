@@ -3289,11 +3289,13 @@ function renderProfile() {
       </div>
       <div>
         <label>RESTORAN GPS KOORDİNATI (ENLEM / BOYLAM)</label>
-        <div style="display:flex;gap:8px;align-items:center">
-          <input id="pLat" type="number" step="0.00001" value="${esc(p.latitude ?? session.latitude ?? 41.3320)}" placeholder="41.3320" style="flex:1" />
-          <input id="pLng" type="number" step="0.00001" value="${esc(p.longitude ?? session.longitude ?? 36.2730)}" placeholder="36.2730" style="flex:1" />
-          <button type="button" class="ghost" id="btnUseMyLoc" style="width:auto;margin:0;padding:0 12px;height:40px;font-size:12px;border-color:rgba(58,241,215,.6);color:#3AF1D7">📍 Konumumu Al</button>
-          <button type="button" class="ghost loc-refresh-btn" id="btnRefreshLoc" title="Konumu yenile" aria-label="Konumu yenile">↻</button>
+        <div class="gps-row">
+          <input id="pLat" type="number" step="0.00001" value="${esc(p.latitude ?? session.latitude ?? 41.3320)}" placeholder="41.3320" />
+          <input id="pLng" type="number" step="0.00001" value="${esc(p.longitude ?? session.longitude ?? 36.2730)}" placeholder="36.2730" />
+          <span class="gps-actions">
+            <button type="button" class="ghost" id="btnUseMyLoc">📍 Konumumu Al</button>
+            <button type="button" class="ghost loc-refresh-btn" id="btnRefreshLoc" title="Konumu yenile" aria-label="Konumu yenile">↻</button>
+          </span>
         </div>
       </div>
     </div>
