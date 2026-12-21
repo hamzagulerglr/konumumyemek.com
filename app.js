@@ -965,11 +965,12 @@ function stripLogoImages(profiles) {
   Object.entries(profiles || {}).forEach(([id, prof]) => {
     if (!prof || typeof prof !== "object") return;
     const copy = { ...prof };
-    const img = readStoredLogo(id) || copy.logoImage;
-    if (String(img || "").slice(0, 10) === "data:image") {
-      copy.logoImage = img;
-      copy.hasLogo = true;
+    if (logoClearedIds[id]) copy.hasLogo = false;
+    else {
+      const img = readStoredLogo(id) || copy.logoImage;
+      copy.hasLogo = String(img || "").slice(0, 10) === "data:image" || copy.hasLogo === true;
     }
+    copy.logoImage = "";
     if (copy.logoStyle == null) copy.logoStyle = "bold";
     out[id] = copy;
   });
@@ -1045,11 +1046,13 @@ async function persistLogoCloud(id) {
   const img = readStoredLogo(id);
   try {
     if (!img || logoClearedIds[id]) {
-      await fetch(`${SUPABASE_URL}/rest/v1/restaurant_state?key=eq.${encodeURIComponent("logo:" + id)}`, {
-        method: "DELETE",
-        headers: supabaseHeaders("return=minimal")
+      const row = { key: "logo:" + id, payload: { logoImage: "", hasLogo: false }, updated_at: new Date().toISOString() };
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/restaurant_state?on_conflict=key`, {
+        method: "POST",
+        headers: supabaseHeaders("resolution=merge-duplicates,return=minimal"),
+        body: JSON.stringify([row])
       });
-      return true;
+      return res.ok;
     }
     const row = { key: "logo:" + id, payload: { logoImage: img }, updated_at: new Date().toISOString() };
     const res = await fetch(`${SUPABASE_URL}/rest/v1/restaurant_state?on_conflict=key`, {
@@ -3631,7 +3634,7 @@ async function saveProfile() {
   next.hasLogo = Boolean(keepImg);
   writeStoredLogo(session.id, keepImg);
   applySavedBranchTitle(session.id, savedName, next);
-  Object.assign(session, next, { branchTitle: savedName, brandName: savedName, logoImage: keepImg || session.logoImage });
+  Object.assign(session, next, { branchTitle: savedName, brandName: savedName, logoImage: keepImg });
   keepAwake = next.kdsKeepAwake !== false;
   localStorage.setItem("konumum.web.keepAwake", keepAwake ? "1" : "0");
   updateHeaderWho();
@@ -3995,10 +3998,7 @@ async function persist(replaceOrders = false, opts = {}) {
   const accountRows = [];
   Object.entries(slimProfiles).forEach(([id, prof]) => {
     if (prof && prof.email && prof.password) {
-      const payload = { ...prof, id };
-      const logoImg = readStoredLogo(id);
-      if (logoImg) payload.logoImage = logoImg;
-      else payload.logoImage = "";
+      const payload = { ...prof, id, logoImage: "" };
       accountRows.push({
         key: "account:" + String(prof.email).trim().toLowerCase(),
         payload,
