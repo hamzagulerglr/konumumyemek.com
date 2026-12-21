@@ -412,13 +412,6 @@ body.desk .wrap {
   margin: 0;
   font-size: 28px;
 }
-.bar-brand .store-mark {
-  width: 42px;
-  height: 42px;
-  margin: 0;
-  border-radius: 12px;
-  font-size: 11px;
-}
 .brand small { display: block; font-size: 12px; font-weight: 600; min-height: 32px; }
 .brand:hover { border-color: var(--neon); }
 .back {

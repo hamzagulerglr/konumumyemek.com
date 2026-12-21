@@ -1122,7 +1122,6 @@ function paintStoreLogoBox(box, state) {
 
 function paintLogoPreview() {
   paintStoreLogoBox($("logoPreview"));
-  paintStoreLogoBox($("storeLogo"));
 }
 
 function logoPatchFromForm() {
@@ -1781,13 +1780,6 @@ function updateHeaderWho() {
     : `<span style="color:#FF4272;font-weight:800">● KAPALI (${st.open ? `Mesai Dışı · ${esc(st.hours)}` : `Manuel Kapalı · ${esc(st.hours)}`})</span>`;
   const whoName = displayStoreName();
   $("who").innerHTML = `${esc(whoName)} · ${esc(roleLabel)} · ${statusBadge}`;
-  paintStoreLogoBox($("storeLogo"), {
-    bg: normHexColor(session.logoBg, "#3AF1D7"),
-    fg: normHexColor(session.logoFg, "#0B0F19"),
-    mark: String(session.logoMark || (whoName || "M").slice(0, 2)).slice(0, 4),
-    img: String(session.logoImage || ""),
-    style: parseLogoStyle(session.logoStyle)
-  });
 }
 
 $("login").onclick = tryLogin;
