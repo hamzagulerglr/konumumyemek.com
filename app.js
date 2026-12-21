@@ -1106,11 +1106,9 @@ function storeLogoState() {
   const mark = fromForm
     ? (($("pMark")?.value || "M").slice(0, 4) || "M")
     : String((session && session.logoMark) || "M").slice(0, 4);
-  const img = (session && session.id && logoClearedIds[session.id])
-    ? ""
-    : ((session && session.id && readStoredLogo(session.id))
-      || (fromForm ? valOf("pLogoImage") : "")
-      || String((session && session.logoImage) || ""));
+  const img = fromForm
+    ? valOf("pLogoImage")
+    : ((session && session.id && readStoredLogo(session.id)) || String((session && session.logoImage) || ""));
   const style = parseLogoStyle(fromForm ? logoStyleFromToggles() : (session && session.logoStyle));
   return { bg, fg, mark, img, style };
 }
@@ -3489,20 +3487,24 @@ function renderProfile() {
   };
   bindColorPair("pLogoBg", "pLogoBgPick");
   bindColorPair("pLogoFg", "pLogoFgPick");
-  const saveLogoNow = async (msg) => {
+  const noteSaveLogo = () => {
     paintLogoPreview();
-    await persistProfilePatch(logoPatchFromForm(), msg);
+    profileFormSnap = captureProfileForm();
+    if ($("profMsg")) {
+      $("profMsg").className = "ok";
+      $("profMsg").textContent = "Önizleme hazır. Telefonda görünmesi için İşletme Bilgilerini Kaydet’e basın.";
+    }
   };
-  if ($("pLogoBgPick")) $("pLogoBgPick").onchange = () => saveLogoNow("Zemin rengi kaydedildi.");
-  if ($("pLogoFgPick")) $("pLogoFgPick").onchange = () => saveLogoNow("Yazı rengi kaydedildi.");
-  if ($("pLogoBg")) $("pLogoBg").onchange = () => saveLogoNow("Zemin rengi kaydedildi.");
-  if ($("pLogoFg")) $("pLogoFg").onchange = () => saveLogoNow("Yazı rengi kaydedildi.");
+  if ($("pLogoBgPick")) $("pLogoBgPick").onchange = noteSaveLogo;
+  if ($("pLogoFgPick")) $("pLogoFgPick").onchange = noteSaveLogo;
+  if ($("pLogoBg")) $("pLogoBg").onchange = noteSaveLogo;
+  if ($("pLogoFg")) $("pLogoFg").onchange = noteSaveLogo;
   ["pStyleBold", "pStyleItalic", "pStyleUnder"].forEach((id) => {
     const btn = $(id);
     if (!btn) return;
     btn.onclick = () => {
       btn.classList.toggle("on");
-      saveLogoNow("Yazı stili kaydedildi.");
+      noteSaveLogo();
     };
   });
   if ($("pMark")) {
@@ -3510,7 +3512,7 @@ function renderProfile() {
       paintLogoPreview();
       profileFormSnap = captureProfileForm();
     };
-    $("pMark").onchange = () => saveLogoNow("Logo işareti kaydedildi.");
+    $("pMark").onchange = noteSaveLogo;
   }
   if ($("pLogoFile")) {
     $("pLogoFile").onchange = async (ev) => {
@@ -3519,10 +3521,8 @@ function renderProfile() {
       try {
         const data = await compressLogoFile(file);
         if ($("pLogoImage")) $("pLogoImage").value = data;
-        if (session && session.id) writeStoredLogo(session.id, data);
         paintLogoPreview();
-        const cloudOk = session && session.id ? await persistLogoCloud(session.id) : false;
-        await saveLogoNow(cloudOk ? "Logo kaydedildi." : "Logo bu cihazda kaydedildi.");
+        noteSaveLogo();
       } catch (err) {
         if ($("profMsg")) {
           $("profMsg").className = "err";
@@ -3532,13 +3532,11 @@ function renderProfile() {
     };
   }
   if ($("btnClearLogo")) {
-    $("btnClearLogo").onclick = async () => {
+    $("btnClearLogo").onclick = () => {
       if ($("pLogoImage")) $("pLogoImage").value = "";
       if ($("pLogoFile")) $("pLogoFile").value = "";
-      if (session && session.id) writeStoredLogo(session.id, "");
       paintLogoPreview();
-      if (session && session.id) await persistLogoCloud(session.id);
-      await saveLogoNow("Logo resmi kaldırıldı.");
+      noteSaveLogo();
     };
   }
   if ($("pLogoImage")) {
@@ -3618,20 +3616,18 @@ async function saveProfile() {
     logoBg: normHexColor(snap.pLogoBg, "#3AF1D7"),
     logoFg: normHexColor(snap.pLogoFg, "#0B0F19"),
     logoStyle: snap.pLogoStyle || "bold",
-    hasLogo: Boolean(readStoredLogo(session.id) || snap.pLogoImage || stored.logoImage),
+    hasLogo: String(snap.pLogoImage || "").slice(0, 10) === "data:image",
     latitude: Number.isFinite(latVal) ? latVal : (session.latitude ?? 41.3320),
     longitude: Number.isFinite(lngVal) ? lngVal : (session.longitude ?? 36.2730),
     locationPinned: Boolean(stored.locationPinned),
     kdsKeepAwake: snap.pKeepAwake,
     updatedAt: new Date().toISOString()
   };
-  const keepImg = logoClearedIds[session.id]
-    ? ""
-    : (readStoredLogo(session.id) || snap.pLogoImage || stored.logoImage || "");
-  if (keepImg) {
-    next.logoImage = keepImg;
-    writeStoredLogo(session.id, keepImg);
-  }
+  const formImg = String(snap.pLogoImage || "");
+  const keepImg = formImg.slice(0, 10) === "data:image" ? formImg : "";
+  next.logoImage = keepImg;
+  next.hasLogo = Boolean(keepImg);
+  writeStoredLogo(session.id, keepImg);
   applySavedBranchTitle(session.id, savedName, next);
   Object.assign(session, next, { branchTitle: savedName, brandName: savedName, logoImage: keepImg || session.logoImage });
   keepAwake = next.kdsKeepAwake !== false;
