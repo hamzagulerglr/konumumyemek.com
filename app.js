@@ -13,8 +13,8 @@ const SUPABASE_URL = window.KONUMUM_SUPABASE_URL || `https://${SUPABASE_PROJECT_
 const SUPABASE_ANON_KEY = window.KONUMUM_SUPABASE_ANON_KEY || "sb_publishable_Xh8V52jmvs1JFpKX7v8SuA_SFk1DA0Z";
 const SUPABASE_SERVICE_ROLE_KEY = window.KONUMUM_SUPABASE_SERVICE_ROLE_KEY || "";
 const SUPABASE_ACTIVE_KEY = SUPABASE_ANON_KEY || SUPABASE_SERVICE_ROLE_KEY;
-const KONUMUM_JS_BUILD = "20261221-branch3pin";
-/* capturePBranchFirst: Kaydet reads #pBranch before any await; persist clones + pins */
+const KONUMUM_JS_BUILD = "20261221-branch3";
+/* capturePBranchFirst */
 
 let sbClient = null;
 let sbChannel = null;
@@ -816,10 +816,57 @@ function profileUpdatedAtMs(prof) {
 let lastSavedBranch = null;
 let profileFormSnap = null;
 let profileSaveBusy = false;
+let typedBranchLock = "";
+
+function branchPinKey(id) {
+  return "konumum.web.branchPin." + String(id || "");
+}
+
+function readStoredPin(id) {
+  if (!id) return null;
+  try {
+    const rec = JSON.parse(localStorage.getItem(branchPinKey(id)) || "null");
+    if (rec && rec.branchTitle) return rec;
+  } catch { /* ignore */ }
+  return null;
+}
+
+function persistBranchPin(id, title) {
+  const name = String(title || "").trim();
+  if (!id || !name) return;
+  lastSavedBranch = { id, branchTitle: name, at: new Date().toISOString() };
+  try {
+    localStorage.setItem(branchPinKey(id), JSON.stringify(lastSavedBranch));
+  } catch { /* ignore */ }
+}
+
+function applyAllStoredPins() {
+  runtime.profiles = runtime.profiles || {};
+  Object.keys(runtime.profiles).forEach((id) => {
+    const rec = readStoredPin(id);
+    if (rec && rec.branchTitle && runtime.profiles[id]) {
+      runtime.profiles[id].branchTitle = rec.branchTitle;
+      runtime.profiles[id].brandName = rec.branchTitle;
+    }
+  });
+  if (session && session.id) {
+    const rec = lastSavedBranch && lastSavedBranch.id === session.id ? lastSavedBranch : readStoredPin(session.id);
+    if (rec && rec.branchTitle) {
+      lastSavedBranch = rec;
+      if (runtime.profiles[session.id]) {
+        runtime.profiles[session.id].branchTitle = rec.branchTitle;
+        runtime.profiles[session.id].brandName = rec.branchTitle;
+      }
+      session.branchTitle = rec.branchTitle;
+      session.brandName = rec.branchTitle;
+    }
+  }
+}
 
 function storedBranchName() {
   if (!session) return "";
   return String(
+    (lastSavedBranch && lastSavedBranch.id === session.id && lastSavedBranch.branchTitle) ||
     (runtime.profiles && runtime.profiles[session.id] && runtime.profiles[session.id].branchTitle) ||
     session.branchTitle ||
     ""
@@ -827,12 +874,9 @@ function storedBranchName() {
 }
 
 function displayStoreName() {
-  if (lastSavedBranch && session && lastSavedBranch.id === session.id && lastSavedBranch.branchTitle) {
-    return String(lastSavedBranch.branchTitle).trim();
-  }
-  const fromProf = session && runtime.profiles && runtime.profiles[session.id] && runtime.profiles[session.id].branchTitle;
-  if (fromProf) return String(fromProf).trim();
-  return String((session && (session.branchTitle || session.brandName)) || "").trim();
+  applyAllStoredPins();
+  const name = storedBranchName() || String((session && session.brandName) || "").trim();
+  return name;
 }
 
 function emailLocalPart(email) {
@@ -842,6 +886,14 @@ function emailLocalPart(email) {
 function valOf(id) {
   const el = document.getElementById(id);
   return el ? String(el.value || "") : "";
+}
+
+function capturePBranchFirst() {
+  const snap = captureProfileForm();
+  profileFormSnap = snap;
+  const live = String((snap && snap.pBranch) || "").trim();
+  if (live) typedBranchLock = live;
+  return snap;
 }
 
 function captureProfileForm() {
@@ -877,13 +929,22 @@ function resolveSavedBranchName(snap) {
   const local = emailLocalPart(email).toLowerCase();
   const branch = String((snap && snap.pBranch) || "").trim();
   const title = String((snap && snap.pTitle) || "").trim();
-  if (branch && branch.toLowerCase() !== local) return branch;
+  const locked = String(typedBranchLock || "").trim();
+  if (locked && locked.toLowerCase() !== local) return locked;
+  if (branch) return branch;
+  if (locked) return locked;
   if (title && title !== officialStored) return title;
   if (title && title.toLowerCase() !== local) return title;
   return branch || title || stored;
 }
 
 function stampPinnedBranch() {
+  if (!lastSavedBranch || !lastSavedBranch.id || !lastSavedBranch.branchTitle) {
+    if (session && session.id) {
+      const rec = readStoredPin(session.id);
+      if (rec) lastSavedBranch = rec;
+    }
+  }
   if (!lastSavedBranch || !lastSavedBranch.id || !lastSavedBranch.branchTitle) return;
   const id = lastSavedBranch.id;
   const name = lastSavedBranch.branchTitle;
@@ -901,9 +962,23 @@ function stampPinnedBranch() {
 
 document.addEventListener("input", (e) => {
   if (!e.target) return;
-  if (e.target.id === "pBranch" || e.target.id === "pTitle") {
+  if (e.target.id === "pBranch") {
+    const v = String(e.target.value || "").trim();
+    if (v) typedBranchLock = v;
     profileFormSnap = captureProfileForm();
   }
+  if (e.target.id === "pTitle") {
+    profileFormSnap = captureProfileForm();
+  }
+}, true);
+
+document.addEventListener("pointerdown", (e) => {
+  const btn = e.target && e.target.closest && e.target.closest("#saveProf");
+  if (!btn) return;
+  e.preventDefault();
+  e.stopPropagation();
+  capturePBranchFirst();
+  saveProfile();
 }, true);
 
 document.addEventListener("mousedown", (e) => {
@@ -911,14 +986,19 @@ document.addEventListener("mousedown", (e) => {
   if (!btn) return;
   e.preventDefault();
   e.stopPropagation();
-  profileFormSnap = captureProfileForm();
-  saveProfile();
+  capturePBranchFirst();
+  if (!window.PointerEvent) saveProfile();
 }, true);
 
 function pinLastSavedBranch(id, merged) {
-  if (!lastSavedBranch || lastSavedBranch.id !== id || !lastSavedBranch.branchTitle) return merged;
-  merged.branchTitle = lastSavedBranch.branchTitle;
-  merged.brandName = lastSavedBranch.branchTitle;
+  if (!merged || typeof merged !== "object") return merged;
+  const rec = (lastSavedBranch && lastSavedBranch.id === id && lastSavedBranch.branchTitle)
+    ? lastSavedBranch
+    : readStoredPin(id);
+  if (rec && rec.branchTitle) {
+    merged.branchTitle = rec.branchTitle;
+    merged.brandName = rec.branchTitle;
+  }
   return merged;
 }
 
@@ -1145,6 +1225,7 @@ async function boot() {
     if (order.id) seenTickets.add(order.id);
   });
   stripDemoStores();
+  applyAllStoredPins();
   await syncLocalAccountsToCloud();
   const saved = localStorage.getItem("konumum.web.session");
   if (saved) {
@@ -1640,6 +1721,7 @@ function enter(persistSession, user = session) {
   $("siteCopy")?.classList.add("hidden");
   $("app").classList.remove("hidden");
   paintShell();
+  applyAllStoredPins();
   updateHeaderWho();
   connectRealtime();
   showTab(session.superAdmin ? "hq" : (!canKitchen() ? "orders" : "home"));
@@ -3053,7 +3135,8 @@ function applySavedBranchTitle(id, savedName, extra = {}) {
     branchTitle: savedName,
     brandName: savedName
   });
-  lastSavedBranch = { id, branchTitle: savedName, at: extra.updatedAt || new Date().toISOString() };
+  persistBranchPin(id, savedName);
+  if (extra.updatedAt) lastSavedBranch.at = extra.updatedAt;
   stampPinnedBranch();
 }
 
@@ -3439,16 +3522,25 @@ async function persist(replaceOrders = false, opts = {}) {
       }
     } catch { /* keep local pin */ }
   }
+  applyAllStoredPins();
+  stampPinnedBranch();
+  const profilesPayload = JSON.parse(JSON.stringify(runtime.profiles || {}));
+  Object.keys(profilesPayload).forEach((id) => pinLastSavedBranch(id, profilesPayload[id]));
+  if (lastSavedBranch && lastSavedBranch.id && lastSavedBranch.branchTitle) {
+    const pid = lastSavedBranch.id;
+    profilesPayload[pid] = Object.assign({}, profilesPayload[pid] || {}, {
+      id: pid,
+      branchTitle: lastSavedBranch.branchTitle,
+      brandName: lastSavedBranch.branchTitle
+    });
+  }
+  runtime.profiles = profilesPayload;
   localStorage.setItem("konumum.web.runtime", JSON.stringify(runtime));
   const nowIso = new Date().toISOString();
   const accountRows = [];
-  Object.entries(runtime.profiles || {}).forEach(([id, prof]) => {
+  Object.entries(profilesPayload).forEach(([id, prof]) => {
     if (prof && prof.email && prof.password) {
       const payload = { ...prof, id };
-      if (lastSavedBranch && lastSavedBranch.id === id && lastSavedBranch.branchTitle) {
-        payload.branchTitle = lastSavedBranch.branchTitle;
-        payload.brandName = lastSavedBranch.branchTitle;
-      }
       accountRows.push({
         key: "account:" + String(prof.email).trim().toLowerCase(),
         payload,
@@ -3467,7 +3559,7 @@ async function persist(replaceOrders = false, opts = {}) {
   const rows = [
     ...(Object.keys(menusPayload).length ? [{ key: "menus", payload: menusPayload, updated_at: nowIso }] : []),
     { key: "menuExtras", payload: runtime.menuExtras || {}, updated_at: nowIso },
-    { key: "profiles", payload: runtime.profiles || {}, updated_at: nowIso },
+    { key: "profiles", payload: profilesPayload, updated_at: nowIso },
     { key: "campaigns", payload: runtime.campaigns || [], updated_at: nowIso },
     { key: "supportTickets", payload: runtime.supportTickets || [], updated_at: nowIso },
     ...accountRows
