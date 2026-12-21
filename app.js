@@ -2043,22 +2043,19 @@ function renderTabs() {
     canManage() && !isSuperAdmin() ? ["campaigns", "Kampanyalar"] : null,
     canManage() || canCash() ? ["reports", "Rapor & Hakediş"] : null,
     ["profile", "Restoran Profili"],
-    ["legal", "Hukuk & KVKK"]
+    ["legal", "Hukuk & KVKK"],
+    isSuperAdmin() ? ["hq", "Yönetim"] : null
   ].filter(Boolean);
   if (!items.some(([id]) => id === tab) && !(tab === "hq" && isSuperAdmin())) {
     tab = canKitchen() ? "home" : "orders";
   }
 
-  const showHq = isSuperAdmin();
-  const hqSlot = showHq
-    ? `<button type="button" data-tab="hq" id="hqBtn" class="${tab === "hq" ? "on" : ""}">Yönetim</button>`
-    : `<span class="hq-tab-slot" aria-hidden="true">Yönetim</span>`;
   $("tabs").innerHTML = items.map(([id, title]) => {
     const ico = id === "home" ? `<span class="ico">🍳</span>` : "";
     const on = id === tab;
     return `<button type="button" data-tab="${id}" class="${on ? "on" : ""}">${ico}${title}</button>`;
   }).join("") + `
-    <span class="tabs-end">${hqSlot}<button class="logout on" id="logout" type="button" style="color:#FF4272;border-color:rgba(255,66,114,.95);background:rgba(255,66,114,.14);font-weight:800">Çıkış</button></span>
+    <span class="tabs-end"><button class="logout" id="logout" type="button">Çıkış</button></span>
   `;
   [...$("tabs").querySelectorAll("button[data-tab]")].forEach((btn) => {
     btn.onclick = () => showTab(btn.dataset.tab);

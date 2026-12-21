@@ -145,15 +145,15 @@ h1 {
 }
 .tabs {
   display: flex;
-  gap: 6px;
-  padding: 10px 22px 0;
+  gap: 8px;
+  padding: 14px 22px 0;
   flex-wrap: nowrap;
   align-items: center;
 }
 .tabs button {
   width: auto;
   height: 40px;
-  padding: 0 12px;
+  padding: 0 16px;
   border-radius: 999px;
   border: 1px solid rgba(255,255,255,.12);
   background: transparent;
@@ -162,6 +162,7 @@ h1 {
   cursor: pointer;
   white-space: nowrap;
   flex-shrink: 0;
+  box-sizing: border-box;
 }
 .tabs button.on {
   background: var(--neon);
@@ -186,26 +187,8 @@ h1 {
 .tabs-end {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
   margin-left: auto;
   flex-shrink: 0;
-}
-.tabs button[data-tab="hq"],
-.tabs .hq-tab-slot {
-  min-width: 92px;
-  height: 40px;
-  padding: 0 12px;
-  box-sizing: border-box;
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-.tabs .hq-tab-slot {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  visibility: hidden;
-  pointer-events: none;
 }
 body.desk .bar {
   padding: 8px 22px 0;
