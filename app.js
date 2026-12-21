@@ -915,7 +915,7 @@ function logoStoreKey(id) {
 }
 
 function readStoredLogo(id) {
-  if (!id) return "";
+  if (!id || logoClearedIds[id]) return "";
   if (liveLogoById[id]) return liveLogoById[id];
   try {
     const raw = localStorage.getItem(logoStoreKey(id)) || "";
@@ -1161,7 +1161,7 @@ async function persistProfilePatch(patch, okMsg) {
   }
   const next = Object.assign({}, profileOf(session.id), patch, {
     updatedAt: new Date().toISOString(),
-    logoImage: readStoredLogo(session.id)
+    logoImage: logoClearedIds[session.id] ? "" : readStoredLogo(session.id)
   });
   runtime.profiles[session.id] = next;
   Object.assign(session, next);
@@ -3993,6 +3993,9 @@ async function persist(replaceOrders = false, opts = {}) {
   Object.entries(slimProfiles).forEach(([id, prof]) => {
     if (prof && prof.email && prof.password) {
       const payload = { ...prof, id };
+      const logoImg = readStoredLogo(id);
+      if (logoImg) payload.logoImage = logoImg;
+      else payload.logoImage = "";
       accountRows.push({
         key: "account:" + String(prof.email).trim().toLowerCase(),
         payload,
